@@ -1,0 +1,47 @@
+from functools import lru_cache
+from pathlib import Path
+from typing import List
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    APP_NAME: str = "StrandPath XAI API"
+    APP_ENV: str = "development"
+    DEBUG: bool = False
+    API_V1_PREFIX: str = "/api/v1"
+    CORS_ORIGINS: str = "http://localhost:5173,http://localhost:3000"
+
+    JWT_SECRET_KEY: str = "dev-only-override-in-env-strandpath-xai-secret-key-2026"
+    JWT_ALGORITHM: str = "HS256"
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = 60
+    REFRESH_TOKEN_EXPIRE_DAYS: int = 7
+
+    DATABASE_URL: str = "sqlite:///./strandpath_dev.db"
+
+    ML_ARTIFACTS_DIR: str = str(Path(__file__).resolve().parents[2] / "ml_artifacts")
+    ML_MODEL_FILENAME: str = "random_forest.joblib"
+    ML_METADATA_FILENAME: str = "model_metadata.json"
+
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+    @property
+    def cors_origin_list(self) -> List[str]:
+        return [o.strip() for o in self.CORS_ORIGINS.split(",") if o.strip()]
+
+    @property
+    def ml_model_path(self) -> Path:
+        return Path(self.ML_ARTIFACTS_DIR) / self.ML_MODEL_FILENAME
+
+    @property
+    def ml_metadata_path(self) -> Path:
+        return Path(self.ML_ARTIFACTS_DIR) / self.ML_METADATA_FILENAME
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()

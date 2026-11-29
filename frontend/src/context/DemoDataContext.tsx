@@ -1,0 +1,1121 @@
+import React, { createContext, useCallback, useContext, useState } from 'react';
+import { demoDataService } from '@/services/demo/demoDataService';
+import type {
+  ActivityLogEntry,
+  AptitudeQuestion,
+  AssessmentStatus,
+  ConsultationStatus,
+  CounselorNote,
+  DemoUser,
+  InterestQuestion,
+  PathwayPreference,
+  StudentNotification,
+  StudentRecord,
+  SystemSettings,
+  UserRole,
+} from '@/types';
+import {
+  calculateAptitudeResult,
+  calculateInterestResult,
+} from '@/utils/scoring/assessmentScoring';
+import {
+  generateMockRecommendation,
+  isCounselorReviewed,
+} from '@/utils/recommendations/mockRecommendationEngine';
+import { BOT_PERSONAS, BOT_STUDENT_RECORDS } from '@/data/botStudents';
+import {
+  build100ItemAptitudeBank,
+  simulateGrade10BotExam,
+  type Grade10BotBehaviorConfig,
+} from '@/utils/testing/studentBotEngine';
+
+interface DemoDataContextValue {
+  users: DemoUser[];
+  students: StudentRecord[];
+  aptitudeQuestions: AptitudeQuestion[];
+  interestQuestions: InterestQuestion[];
+  activityLogs: ActivityLogEntry[];
+  settings: SystemSettings;
+
+  getStudentById: (studentId: string) => StudentRecord | undefined;
+  updateStudentPersonalInfo: (
+    studentId: string,
+    patch: Partial<Pick<StudentRecord, 'contactNumber' | 'guardianName' | 'guardianContact' | 'bio'>>
+  ) => void;
+  saveAptitudeDraft: (
+    studentId: string,
+    answers: Record<string, string>,
+    currentIndex: number
+  ) => void;
+  submitAptitudeAssessment: (
+    studentId: string,
+    answers: Record<string, string>,
+    actorName: string
+  ) => void;
+  saveInterestDraft: (
+    studentId: string,
+    responses: Record<string, number>,
+    currentPage: number
+  ) => void;
+  submitInterestAssessment: (
+    studentId: string,
+    responses: Record<string, number>,
+    actorName: string
+  ) => void;
+  savePathwayPreferences: (
+    studentId: string,
+    preferences: PathwayPreference,
+    actorName: string
+  ) => void;
+
+  addCounselorNote: (
+    studentId: string,
+    note: Omit<CounselorNote, 'id' | 'createdAt' | 'studentId'>
+  ) => void;
+  updateConsultationStatus: (
+    studentId: string,
+    status: ConsultationStatus,
+    actorName: string
+  ) => void;
+  sendRecommendationToStudent: (
+    studentId: string,
+    counselorName: string,
+    counselorMessage?: string
+  ) => void;
+  sendBulkRecommendationsToStudents: (
+    studentIds: string[],
+    counselorName: string,
+    counselorMessage?: string,
+    options?: { requireCounselorReview?: boolean }
+  ) => number;
+  markNotificationRead: (studentId: string, notificationId: string) => void;
+
+  runBotExamBatch: (
+    botStudentIds: string[],
+    config: Grade10BotBehaviorConfig,
+    actorName: string
+  ) => { botsProcessed: number; totalAnswers: number; durationMs: number };
+  resetBotAssessments: (actorName: string) => void;
+  ensure100ItemAptitudeBank: (actorName: string) => number;
+
+  createDemoUser: (
+    userInput: Omit<DemoUser, 'id' | 'createdAt' | 'lastLoginAt' | 'avatarInitials'>,
+    actorName: string
+  ) => DemoUser;
+  updateDemoUser: (
+    userId: string,
+    patch: Partial<Omit<DemoUser, 'id'>>,
+    actorName: string
+  ) => void;
+  toggleDemoUserStatus: (userId: string, actorName: string) => void;
+
+  upsertAptitudeQuestion: (question: AptitudeQuestion, actorName: string) => void;
+  importAptitudeQuestions: (
+    questions: AptitudeQuestion[],
+    mode: 'append' | 'replace',
+    actorName: string
+  ) => void;
+  deleteAptitudeQuestion: (questionId: string, actorName: string) => void;
+  upsertInterestQuestion: (question: InterestQuestion, actorName: string) => void;
+  deleteInterestQuestion: (questionId: string, actorName: string) => void;
+
+  updateSettings: (patch: Partial<SystemSettings>, actorName: string) => void;
+  logActivity: (entry: {
+    activity: string;
+    category: ActivityLogEntry['category'];
+    userName: string;
+    role: UserRole;
+    details: string;
+    status?: ActivityLogEntry['status'];
+  }) => void;
+  resetDemoData: () => void;
+}
+
+const DemoDataContext = createContext<DemoDataContextValue | null>(null);
+
+function makeInitials(fullName: string): string {
+  const parts = fullName.trim().split(/\s+/);
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+}
+
+export const DemoDataProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const [initial] = useState(() => demoDataService.loadInitialSnapshot());
+  const [users, setUsers] = useState<DemoUser[]>(initial.users);
+  const [students, setStudents] = useState<StudentRecord[]>(initial.students);
+  const [aptitudeQuestions, setAptitudeQuestions] = useState<AptitudeQuestion[]>(
+    initial.aptitudeQuestions
+  );
+  const [interestQuestions, setInterestQuestions] = useState<InterestQuestion[]>(
+    initial.interestQuestions
+  );
+  const [activityLogs, setActivityLogs] = useState<ActivityLogEntry[]>(initial.activityLogs);
+  const [settings, setSettings] = useState<SystemSettings>(initial.settings);
+
+  const logActivity = useCallback(
+    (entry: {
+      activity: string;
+      category: ActivityLogEntry['category'];
+      userName: string;
+      role: UserRole;
+      details: string;
+      status?: ActivityLogEntry['status'];
+    }) => {
+      const nextEntry: ActivityLogEntry = {
+        id: `act-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        timestamp: new Date().toISOString(),
+        activity: entry.activity,
+        category: entry.category,
+        userName: entry.userName,
+        role: entry.role,
+        details: entry.details,
+        status: entry.status ?? 'success',
+      };
+      setActivityLogs((prev) => {
+        const updated = [nextEntry, ...prev].slice(0, 120);
+        demoDataService.saveActivityLogs(updated);
+        return updated;
+      });
+    },
+    []
+  );
+
+  const getStudentById = useCallback(
+    (studentId: string) => students.find((s) => s.studentId === studentId || s.id === studentId),
+    [students]
+  );
+
+  const updateStudentPersonalInfo = useCallback(
+    (
+      studentId: string,
+      patch: Partial<Pick<StudentRecord, 'contactNumber' | 'guardianName' | 'guardianContact' | 'bio'>>
+    ) => {
+      setStudents((prev) => {
+        const next = prev.map((s) =>
+          s.studentId === studentId ? { ...s, ...patch } : s
+        );
+        demoDataService.saveStudents(next);
+        return next;
+      });
+    },
+    []
+  );
+
+  const saveAptitudeDraft = useCallback(
+    (studentId: string, answers: Record<string, string>, currentIndex: number) => {
+      const now = new Date().toISOString();
+      setStudents((prev) => {
+        const next: StudentRecord[] = prev.map((s) => {
+          if (s.studentId !== studentId) return s;
+          const nextStatus: AssessmentStatus =
+            s.aptitudeStatus === 'completed' ? 'completed' : 'in_progress';
+          return {
+            ...s,
+            aptitudeStatus: nextStatus,
+            draft: {
+              ...s.draft,
+              aptitudeAnswers: { ...answers },
+              aptitudeCurrentIndex: currentIndex,
+              updatedAt: now,
+            },
+          };
+        });
+        demoDataService.saveStudents(next);
+        return next;
+      });
+    },
+    []
+  );
+
+  const submitAptitudeAssessment = useCallback(
+    (studentId: string, answers: Record<string, string>, actorName: string) => {
+      const now = new Date().toISOString();
+      const result = calculateAptitudeResult(aptitudeQuestions, answers, now);
+
+      setStudents((prev) => {
+        const next = prev.map((s) => {
+          if (s.studentId !== studentId) return s;
+          const historyItem = {
+            id: `hist-apt-${Date.now()}`,
+            studentId,
+            type: 'aptitude' as const,
+            title: 'Aptitude Assessment Submitted',
+            completedAt: now,
+            summaryMetric: `${result.rawScore}/${result.totalQuestions} (${result.overallPercentage}%)`,
+            status: 'Completed' as const,
+          };
+          const recHistory =
+            s.interestStatus === 'completed'
+              ? [
+                  {
+                    id: `hist-rec-${Date.now() + 1}`,
+                    studentId,
+                    type: 'recommendation' as const,
+                    title: 'Prototype Strand Recommendation Updated',
+                    completedAt: now,
+                    summaryMetric: 'Demo Logic v1.0',
+                    status: 'Generated' as const,
+                  },
+                ]
+              : [];
+
+          return {
+            ...s,
+            aptitudeStatus: 'completed' as const,
+            aptitudeResult: result,
+            draft: {
+              ...s.draft,
+              aptitudeAnswers: { ...answers },
+              aptitudeCurrentIndex: 0,
+              updatedAt: now,
+            },
+            history: [...recHistory, historyItem, ...s.history],
+          };
+        });
+        demoDataService.saveStudents(next);
+        return next;
+      });
+
+      logActivity({
+        activity: 'Assessment submitted',
+        category: 'assessment',
+        userName: actorName,
+        role: 'student',
+        details: `Submitted Aptitude Assessment (${result.rawScore}/${result.totalQuestions}, ${result.overallPercentage}%).`,
+        status: 'success',
+      });
+    },
+    [aptitudeQuestions, logActivity]
+  );
+
+  const saveInterestDraft = useCallback(
+    (studentId: string, responses: Record<string, number>, currentPage: number) => {
+      const now = new Date().toISOString();
+      setStudents((prev) => {
+        const next: StudentRecord[] = prev.map((s) => {
+          if (s.studentId !== studentId) return s;
+          const nextStatus: AssessmentStatus =
+            s.interestStatus === 'completed' ? 'completed' : 'in_progress';
+          return {
+            ...s,
+            interestStatus: nextStatus,
+            draft: {
+              ...s.draft,
+              interestResponses: { ...responses },
+              interestCurrentPage: currentPage,
+              updatedAt: now,
+            },
+          };
+        });
+        demoDataService.saveStudents(next);
+        return next;
+      });
+    },
+    []
+  );
+
+  const submitInterestAssessment = useCallback(
+    (studentId: string, responses: Record<string, number>, actorName: string) => {
+      const now = new Date().toISOString();
+      const result = calculateInterestResult(interestQuestions, responses, now);
+      const topDomain = Object.values(result.domainScores).sort(
+        (a, b) => b.normalizedScore - a.normalizedScore
+      )[0];
+
+      setStudents((prev) => {
+        const next = prev.map((s) => {
+          if (s.studentId !== studentId) return s;
+          const historyItem = {
+            id: `hist-int-${Date.now()}`,
+            studentId,
+            type: 'interest' as const,
+            title: 'Career Interest Questionnaire Submitted',
+            completedAt: now,
+            summaryMetric: `Top: ${topDomain.label} (${topDomain.normalizedScore}/100)`,
+            status: 'Completed' as const,
+          };
+          const recHistory =
+            s.aptitudeStatus === 'completed'
+              ? [
+                  {
+                    id: `hist-rec-${Date.now() + 1}`,
+                    studentId,
+                    type: 'recommendation' as const,
+                    title: 'Prototype Strand Recommendation Updated',
+                    completedAt: now,
+                    summaryMetric: 'Demo Logic v1.0',
+                    status: 'Generated' as const,
+                  },
+                ]
+              : [];
+
+          return {
+            ...s,
+            interestStatus: 'completed' as const,
+            interestResult: result,
+            draft: {
+              ...s.draft,
+              interestResponses: { ...responses },
+              interestCurrentPage: 0,
+              updatedAt: now,
+            },
+            history: [...recHistory, historyItem, ...s.history],
+          };
+        });
+        demoDataService.saveStudents(next);
+        return next;
+      });
+
+      logActivity({
+        activity: 'Assessment submitted',
+        category: 'assessment',
+        userName: actorName,
+        role: 'student',
+        details: `Completed Career Interest Questionnaire (Top domain: ${topDomain.label}).`,
+        status: 'success',
+      });
+    },
+    [interestQuestions, logActivity]
+  );
+
+  const savePathwayPreferences = useCallback(
+    (studentId: string, preferences: PathwayPreference, actorName: string) => {
+      const now = new Date().toISOString();
+      const stamped = { ...preferences, updatedAt: now };
+
+      setStudents((prev) => {
+        const next = prev.map((s) => {
+          if (s.studentId !== studentId) return s;
+          const historyItem = {
+            id: `hist-path-${Date.now()}`,
+            studentId,
+            type: 'pathway' as const,
+            title: 'College & Career Pathway Preferences Saved',
+            completedAt: now,
+            summaryMetric: stamped.isUndecided
+              ? 'Marked as Undecided'
+              : `${stamped.selectedPathwayIds.length} pathway(s) selected`,
+            status: 'Updated' as const,
+          };
+          return {
+            ...s,
+            pathwayStatus: 'completed' as const,
+            pathwayPreference: stamped,
+            history: [historyItem, ...s.history],
+          };
+        });
+        demoDataService.saveStudents(next);
+        return next;
+      });
+
+      logActivity({
+        activity: 'Pathway preferences updated',
+        category: 'assessment',
+        userName: actorName,
+        role: 'student',
+        details: stamped.isUndecided
+          ? 'Marked career pathway preference as Undecided.'
+          : `Saved ${stamped.selectedPathwayIds.length} preferred college/career pathway(s).`,
+        status: 'info',
+      });
+    },
+    [logActivity]
+  );
+
+  const addCounselorNote = useCallback(
+    (studentId: string, note: Omit<CounselorNote, 'id' | 'createdAt' | 'studentId'>) => {
+      const now = new Date().toISOString();
+      const fullNote: CounselorNote = {
+        ...note,
+        id: `note-${Date.now()}`,
+        studentId,
+        createdAt: now,
+      };
+
+      setStudents((prev) => {
+        const next = prev.map((s) => {
+          if (s.studentId !== studentId) return s;
+          return {
+            ...s,
+            consultationStatus: note.status,
+            counselorNotes: [fullNote, ...s.counselorNotes],
+          };
+        });
+        demoDataService.saveStudents(next);
+        return next;
+      });
+
+      logActivity({
+        activity: 'Counselor reviewed recommendation',
+        category: 'counseling',
+        userName: note.counselorName,
+        role: 'counselor',
+        details: `Added review note (${note.status}) for student ${studentId}.`,
+        status: 'success',
+      });
+    },
+    [logActivity]
+  );
+
+  const updateConsultationStatus = useCallback(
+    (studentId: string, status: ConsultationStatus, actorName: string) => {
+      setStudents((prev) => {
+        const next = prev.map((s) =>
+          s.studentId === studentId ? { ...s, consultationStatus: status } : s
+        );
+        demoDataService.saveStudents(next);
+        return next;
+      });
+      logActivity({
+        activity: 'Consultation status updated',
+        category: 'counseling',
+        userName: actorName,
+        role: 'counselor',
+        details: `Updated student ${studentId} consultation status to ${status}.`,
+        status: 'info',
+      });
+    },
+    [logActivity]
+  );
+
+  const sendRecommendationToStudent = useCallback(
+    (studentId: string, counselorName: string, counselorMessage?: string) => {
+      const now = new Date().toISOString();
+      let sentStrandLabel = '';
+
+      setStudents((prev) => {
+        const next = prev.map((s) => {
+          if (s.studentId !== studentId) return s;
+          const report = generateMockRecommendation(s);
+          const top = report.rankedStrands[0];
+          sentStrandLabel = top.shortName;
+
+          const topPositives = top.factors
+            .filter((f) => f.direction === 'positive')
+            .slice(0, 3);
+
+          const highlights =
+            topPositives.length > 0
+              ? topPositives.map(
+                  (f) => `${f.featureName} (${f.featureValue}) — ${f.rationale}`
+                )
+              : top.factors
+                  .slice(0, 2)
+                  .map((f) => `${f.featureName} (${f.featureValue})`);
+
+          const simpleReason =
+            topPositives.length >= 2
+              ? `${top.shortName} is recommended for you based on your strengths in ${topPositives[0].featureName.toLowerCase()} and ${topPositives[1].featureName.toLowerCase()}, along with your overall Grade 10 assessment profile.`
+              : `${top.shortName} is recommended for you based on your combined Grade 10 academic record and profiling assessment scores.`;
+
+          const notification: StudentNotification = {
+            id: `notif-${Date.now()}`,
+            studentId,
+            title: 'Official SHS Strand Recommendation Report',
+            sentBy: counselorName,
+            sentAt: now,
+            read: false,
+            recommendedStrandCode: top.strandCode,
+            recommendedStrandName: top.strandName,
+            recommendedShortName: top.shortName,
+            track: top.track,
+            demoAlignmentScore: top.demoAlignmentScore,
+            secondaryStrands: report.rankedStrands.slice(1, 3).map((alt) => ({
+              shortName: alt.shortName,
+              strandName: alt.strandName,
+              score: alt.demoAlignmentScore,
+            })),
+            simpleReason,
+            keyHighlights: highlights,
+            counselorMessage:
+              counselorMessage?.trim() ||
+              `Your Guidance Counselor has reviewed your Grade 10 profile and released your recommended Senior High School strand report. Please review this with your parents and bring any questions to our consultation.`,
+          };
+
+          const existing = Array.isArray(s.notifications) ? s.notifications : [];
+          return {
+            ...s,
+            notifications: [notification, ...existing],
+          };
+        });
+        demoDataService.saveStudents(next);
+        return next;
+      });
+
+      logActivity({
+        activity: 'Counselor sent strand recommendation',
+        category: 'counseling',
+        userName: counselorName,
+        role: 'counselor',
+        details: `Released ${sentStrandLabel || 'SHS'} recommendation report to student ${studentId}.`,
+        status: 'success',
+      });
+    },
+    [logActivity]
+  );
+
+  const sendBulkRecommendationsToStudents = useCallback(
+    (
+      studentIds: string[],
+      counselorName: string,
+      counselorMessage?: string,
+      options?: { requireCounselorReview?: boolean }
+    ): number => {
+      if (studentIds.length === 0) return 0;
+      const requireReview = options?.requireCounselorReview ?? true;
+      const targetSet = new Set(studentIds);
+      const now = new Date().toISOString();
+
+      const eligibleIds = new Set(
+        students
+          .filter((s) => {
+            if (!targetSet.has(s.studentId)) return false;
+            if (!s.academics || s.academics.length < 7) return false;
+            const report = generateMockRecommendation(s);
+            if (!report.isCompleteProfile) return false;
+            if (requireReview && !isCounselorReviewed(s)) return false;
+            return true;
+          })
+          .map((s) => s.studentId)
+      );
+
+      if (eligibleIds.size === 0) return 0;
+
+      setStudents((prev) => {
+        const next = prev.map((s) => {
+          if (!eligibleIds.has(s.studentId)) return s;
+          const report = generateMockRecommendation(s);
+          const top = report.rankedStrands[0];
+          const topPositives = top.factors
+            .filter((f) => f.direction === 'positive')
+            .slice(0, 3);
+
+          const highlights =
+            topPositives.length > 0
+              ? topPositives.map(
+                  (f) => `${f.featureName} (${f.featureValue}) — ${f.rationale}`
+                )
+              : top.factors
+                  .slice(0, 2)
+                  .map((f) => `${f.featureName} (${f.featureValue})`);
+
+          const simpleReason =
+            topPositives.length >= 2
+              ? `${top.shortName} is recommended for you based on your strengths in ${topPositives[0].featureName.toLowerCase()} and ${topPositives[1].featureName.toLowerCase()}, along with your overall Grade 10 assessment profile.`
+              : `${top.shortName} is recommended for you based on your combined Grade 10 academic record and profiling assessment scores.`;
+
+          const notification: StudentNotification = {
+            id: `notif-bulk-${Date.now()}-${s.studentId}`,
+            studentId: s.studentId,
+            title: 'Official SHS Strand Recommendation Report',
+            sentBy: counselorName,
+            sentAt: now,
+            read: false,
+            recommendedStrandCode: top.strandCode,
+            recommendedStrandName: top.strandName,
+            recommendedShortName: top.shortName,
+            track: top.track,
+            demoAlignmentScore: top.demoAlignmentScore,
+            secondaryStrands: report.rankedStrands.slice(1, 3).map((alt) => ({
+              shortName: alt.shortName,
+              strandName: alt.strandName,
+              score: alt.demoAlignmentScore,
+            })),
+            simpleReason,
+            keyHighlights: highlights,
+            counselorMessage:
+              counselorMessage?.trim() ||
+              `Your Guidance Counselor has reviewed your Grade 10 assessment results and released your official Senior High School strand recommendation report. Please review this with your parents and bring any questions to our consultation.`,
+          };
+
+          const existing = Array.isArray(s.notifications) ? s.notifications : [];
+          return {
+            ...s,
+            notifications: [notification, ...existing],
+          };
+        });
+        demoDataService.saveStudents(next);
+        return next;
+      });
+
+      logActivity({
+        activity: 'Counselor bulk-sent strand recommendations',
+        category: 'counseling',
+        userName: counselorName,
+        role: 'counselor',
+        details: `Released official SHS strand recommendation reports to ${eligibleIds.size} reviewed & completed student(s) at once.`,
+        status: 'success',
+      });
+
+      return eligibleIds.size;
+    },
+    [logActivity, students]
+  );
+
+  const runBotExamBatch = useCallback(
+    (
+      botStudentIds: string[],
+      config: Grade10BotBehaviorConfig,
+      actorName: string
+    ) => {
+      const start = performance.now();
+      const targetSet = new Set(botStudentIds);
+      const now = new Date().toISOString();
+      const activeCount = aptitudeQuestions.filter((q) => q.status === 'active').length;
+      let botsProcessed = 0;
+      let totalAnswers = 0;
+
+      setStudents((prev) => {
+        const next = prev.map((s) => {
+          if (!targetSet.has(s.studentId)) return s;
+          const persona = BOT_PERSONAS.find((b) => b.studentId === s.studentId);
+          if (!persona) return s;
+
+          const sim = simulateGrade10BotExam(
+            persona,
+            aptitudeQuestions,
+            interestQuestions,
+            config
+          );
+          const aptResult = calculateAptitudeResult(
+            aptitudeQuestions,
+            sim.aptitudeAnswers,
+            now
+          );
+          const intResult = calculateInterestResult(
+            interestQuestions,
+            sim.interestResponses,
+            now
+          );
+
+          botsProcessed += 1;
+          totalAnswers += sim.answeredCount;
+
+          const topInterest = Object.values(intResult.domainScores).sort(
+            (a, b) => b.normalizedScore - a.normalizedScore
+          )[0];
+
+          return {
+            ...s,
+            aptitudeStatus: 'completed' as const,
+            interestStatus: 'completed' as const,
+            pathwayStatus: 'completed' as const,
+            aptitudeResult: aptResult,
+            interestResult: intResult,
+            pathwayPreference: sim.pathwayPreference,
+            draft: {
+              aptitudeAnswers: sim.aptitudeAnswers,
+              aptitudeCurrentIndex: 0,
+              interestResponses: sim.interestResponses,
+              interestCurrentPage: 0,
+              updatedAt: now,
+            },
+            history: [
+              {
+                id: `hist-bot-rec-${Date.now()}-${persona.botIndex}`,
+                studentId: s.studentId,
+                type: 'recommendation' as const,
+                title: 'Prototype Strand Recommendation Generated',
+                completedAt: now,
+                summaryMetric: 'Demo Logic v1.0',
+                status: 'Generated' as const,
+              },
+              {
+                id: `hist-bot-apt-${Date.now()}-${persona.botIndex}`,
+                studentId: s.studentId,
+                type: 'aptitude' as const,
+                title: `Aptitude Assessment Submitted (${activeCount} items)`,
+                completedAt: now,
+                summaryMetric: `${aptResult.rawScore}/${aptResult.totalQuestions} (${aptResult.overallPercentage}%)`,
+                status: 'Completed' as const,
+              },
+              {
+                id: `hist-bot-int-${Date.now()}-${persona.botIndex}`,
+                studentId: s.studentId,
+                type: 'interest' as const,
+                title: 'Career Interest Profile Recorded',
+                completedAt: now,
+                summaryMetric: `Top: ${topInterest.label} (${topInterest.normalizedScore}/100)`,
+                status: 'Completed' as const,
+              },
+            ],
+          };
+        });
+        demoDataService.saveStudents(next);
+        return next;
+      });
+
+      const durationMs = Math.max(1, Math.round(performance.now() - start));
+      logActivity({
+        activity: 'Admin ran Grade 10 bot exam simulation',
+        category: 'admin',
+        userName: actorName,
+        role: 'admin',
+        details: `Simulated ${botStudentIds.length} Grade 10 test bot(s) across ${activeCount} aptitude items (${botStudentIds.length * activeCount} responses in ${durationMs}ms).`,
+        status: 'success',
+      });
+
+      return {
+        botsProcessed: botStudentIds.length,
+        totalAnswers: botStudentIds.length * activeCount,
+        durationMs,
+      };
+    },
+    [aptitudeQuestions, interestQuestions, logActivity]
+  );
+
+  const resetBotAssessments = useCallback(
+    (actorName: string) => {
+      const botIds = new Set(BOT_PERSONAS.map((b) => b.studentId));
+      const now = new Date().toISOString();
+
+      setStudents((prev) => {
+        const next = prev.map((s) => {
+          if (!botIds.has(s.studentId)) return s;
+          const freshBot = BOT_STUDENT_RECORDS.find((b) => b.studentId === s.studentId);
+          return {
+            ...s,
+            aptitudeStatus: 'not_started' as const,
+            aptitudeResult: null,
+            // Preserve each bot's realistic student profile (interests, pathways, bio)
+            interestStatus: freshBot?.interestStatus ?? 'completed',
+            interestResult: freshBot?.interestResult ?? s.interestResult,
+            pathwayStatus: freshBot?.pathwayStatus ?? 'completed',
+            pathwayPreference: freshBot?.pathwayPreference ?? s.pathwayPreference,
+            consultationStatus: 'pending' as const,
+            notifications: [],
+            history: freshBot?.history ?? [],
+            draft: {
+              aptitudeAnswers: {},
+              aptitudeCurrentIndex: 0,
+              interestResponses: freshBot?.draft.interestResponses ?? {},
+              interestCurrentPage: 0,
+              updatedAt: now,
+            },
+          };
+        });
+        demoDataService.saveStudents(next);
+        return next;
+      });
+
+      logActivity({
+        activity: 'Admin reset Grade 10 test bots',
+        category: 'admin',
+        userName: actorName,
+        role: 'admin',
+        details: 'Reset aptitude exams for all 10 student test accounts while keeping their Grade 10 student profiles.',
+        status: 'info',
+      });
+    },
+    [logActivity]
+  );
+
+  const ensure100ItemAptitudeBank = useCallback(
+    (actorName: string): number => {
+      const expanded = build100ItemAptitudeBank(aptitudeQuestions);
+      const activeTotal = expanded.filter((q) => q.status === 'active').length;
+      setAptitudeQuestions(expanded);
+      demoDataService.saveAptitudeQuestions(expanded);
+
+      logActivity({
+        activity: 'Admin loaded 100-item aptitude exam',
+        category: 'admin',
+        userName: actorName,
+        role: 'admin',
+        details: `Prepared ${activeTotal} active aptitude questions across 6 domains for 100-item bot stress testing.`,
+        status: 'info',
+      });
+      return activeTotal;
+    },
+    [aptitudeQuestions, logActivity]
+  );
+
+  const markNotificationRead = useCallback((studentId: string, notificationId: string) => {
+    setStudents((prev) => {
+      const next = prev.map((s) => {
+        if (s.studentId !== studentId) return s;
+        const existing = Array.isArray(s.notifications) ? s.notifications : [];
+        return {
+          ...s,
+          notifications: existing.map((n) =>
+            n.id === notificationId ? { ...n, read: true } : n
+          ),
+        };
+      });
+      demoDataService.saveStudents(next);
+      return next;
+    });
+  }, []);
+
+  const createDemoUser = useCallback(
+    (
+      userInput: Omit<DemoUser, 'id' | 'createdAt' | 'lastLoginAt' | 'avatarInitials'>,
+      actorName: string
+    ): DemoUser => {
+      const now = new Date().toISOString();
+      const created: DemoUser = {
+        ...userInput,
+        id: `usr-${Date.now()}`,
+        avatarInitials: makeInitials(userInput.fullName),
+        createdAt: now,
+        lastLoginAt: 'Never',
+      };
+      setUsers((prev) => {
+        const next = [created, ...prev];
+        demoDataService.saveUsers(next);
+        return next;
+      });
+      logActivity({
+        activity: 'Admin created demo account',
+        category: 'admin',
+        userName: actorName,
+        role: 'admin',
+        details: `Created ${created.role} account for ${created.fullName} (${created.email}).`,
+        status: 'success',
+      });
+      return created;
+    },
+    [logActivity]
+  );
+
+  const updateDemoUser = useCallback(
+    (userId: string, patch: Partial<Omit<DemoUser, 'id'>>, actorName: string) => {
+      setUsers((prev) => {
+        const next = prev.map((u) => {
+          if (u.id !== userId) return u;
+          const updatedName = patch.fullName ?? u.fullName;
+          return {
+            ...u,
+            ...patch,
+            avatarInitials: makeInitials(updatedName),
+          };
+        });
+        demoDataService.saveUsers(next);
+        return next;
+      });
+      logActivity({
+        activity: 'Admin updated user account',
+        category: 'admin',
+        userName: actorName,
+        role: 'admin',
+        details: `Updated demo account metadata (${userId}).`,
+        status: 'info',
+      });
+    },
+    [logActivity]
+  );
+
+  const toggleDemoUserStatus = useCallback(
+    (userId: string, actorName: string) => {
+      let targetDesc = userId;
+      let nextStatus: 'active' | 'inactive' = 'active';
+      setUsers((prev) => {
+        const next = prev.map((u) => {
+          if (u.id !== userId) return u;
+          nextStatus = u.status === 'active' ? 'inactive' : 'active';
+          targetDesc = `${u.fullName} (${u.email})`;
+          return { ...u, status: nextStatus };
+        });
+        demoDataService.saveUsers(next);
+        return next;
+      });
+      logActivity({
+        activity: nextStatus === 'active' ? 'Admin activated account' : 'Admin deactivated account',
+        category: 'admin',
+        userName: actorName,
+        role: 'admin',
+        details: `Set account ${targetDesc} to ${nextStatus}.`,
+        status: nextStatus === 'active' ? 'success' : 'warning',
+      });
+    },
+    [logActivity]
+  );
+
+  const upsertAptitudeQuestion = useCallback(
+    (question: AptitudeQuestion, actorName: string) => {
+      let isEdit = false;
+      setAptitudeQuestions((prev) => {
+        const exists = prev.some((q) => q.id === question.id);
+        isEdit = exists;
+        const next = exists
+          ? prev.map((q) => (q.id === question.id ? question : q))
+          : [question, ...prev];
+        demoDataService.saveAptitudeQuestions(next);
+        return next;
+      });
+      logActivity({
+        activity: isEdit ? 'Admin updated aptitude question' : 'Admin added aptitude question',
+        category: 'admin',
+        userName: actorName,
+        role: 'admin',
+        details: `${isEdit ? 'Updated' : 'Created'} item ${question.id} (${question.domain}).`,
+        status: 'info',
+      });
+    },
+    [logActivity]
+  );
+
+  const importAptitudeQuestions = useCallback(
+    (
+      incoming: AptitudeQuestion[],
+      mode: 'append' | 'replace',
+      actorName: string
+    ) => {
+      if (!incoming.length) return;
+      setAptitudeQuestions((prev) => {
+        const next = mode === 'replace' ? [...incoming] : [...incoming, ...prev];
+        demoDataService.saveAptitudeQuestions(next);
+        return next;
+      });
+      logActivity({
+        activity: 'Admin imported aptitude questionnaire',
+        category: 'admin',
+        userName: actorName,
+        role: 'admin',
+        details: `Imported ${incoming.length} aptitude question(s) via CSV/Excel (${mode} mode).`,
+        status: 'success',
+      });
+    },
+    [logActivity]
+  );
+
+  const deleteAptitudeQuestion = useCallback(
+    (questionId: string, actorName: string) => {
+      setAptitudeQuestions((prev) => {
+        const next = prev.filter((q) => q.id !== questionId);
+        demoDataService.saveAptitudeQuestions(next);
+        return next;
+      });
+      logActivity({
+        activity: 'Admin removed aptitude question',
+        category: 'admin',
+        userName: actorName,
+        role: 'admin',
+        details: `Deleted prototype aptitude item ${questionId}.`,
+        status: 'warning',
+      });
+    },
+    [logActivity]
+  );
+
+  const upsertInterestQuestion = useCallback(
+    (question: InterestQuestion, actorName: string) => {
+      let isEdit = false;
+      setInterestQuestions((prev) => {
+        const exists = prev.some((q) => q.id === question.id);
+        isEdit = exists;
+        const next = exists
+          ? prev.map((q) => (q.id === question.id ? question : q))
+          : [question, ...prev];
+        demoDataService.saveInterestQuestions(next);
+        return next;
+      });
+      logActivity({
+        activity: isEdit ? 'Admin updated interest item' : 'Admin added interest item',
+        category: 'admin',
+        userName: actorName,
+        role: 'admin',
+        details: `${isEdit ? 'Updated' : 'Created'} Likert statement ${question.id} (${question.domain}).`,
+        status: 'info',
+      });
+    },
+    [logActivity]
+  );
+
+  const deleteInterestQuestion = useCallback(
+    (questionId: string, actorName: string) => {
+      setInterestQuestions((prev) => {
+        const next = prev.filter((q) => q.id !== questionId);
+        demoDataService.saveInterestQuestions(next);
+        return next;
+      });
+      logActivity({
+        activity: 'Admin removed interest item',
+        category: 'admin',
+        userName: actorName,
+        role: 'admin',
+        details: `Deleted prototype interest statement ${questionId}.`,
+        status: 'warning',
+      });
+    },
+    [logActivity]
+  );
+
+  const updateSettings = useCallback(
+    (patch: Partial<SystemSettings>, actorName: string) => {
+      setSettings((prev) => {
+        const next = { ...prev, ...patch };
+        demoDataService.saveSettings(next);
+        return next;
+      });
+      logActivity({
+        activity: 'Admin updated system settings',
+        category: 'admin',
+        userName: actorName,
+        role: 'admin',
+        details: 'Saved prototype configuration preferences.',
+        status: 'info',
+      });
+    },
+    [logActivity]
+  );
+
+  const resetDemoData = useCallback(() => {
+    const fresh = demoDataService.resetAll();
+    setUsers(fresh.users);
+    setStudents(fresh.students);
+    setAptitudeQuestions(fresh.aptitudeQuestions);
+    setInterestQuestions(fresh.interestQuestions);
+    setActivityLogs(fresh.activityLogs);
+    setSettings(fresh.settings);
+  }, []);
+
+  return (
+    <DemoDataContext.Provider
+      value={{
+        users,
+        students,
+        aptitudeQuestions,
+        interestQuestions,
+        activityLogs,
+        settings,
+        getStudentById,
+        updateStudentPersonalInfo,
+        saveAptitudeDraft,
+        submitAptitudeAssessment,
+        saveInterestDraft,
+        submitInterestAssessment,
+        savePathwayPreferences,
+        addCounselorNote,
+        updateConsultationStatus,
+        sendRecommendationToStudent,
+        sendBulkRecommendationsToStudents,
+        markNotificationRead,
+        runBotExamBatch,
+        resetBotAssessments,
+        ensure100ItemAptitudeBank,
+        createDemoUser,
+        updateDemoUser,
+        toggleDemoUserStatus,
+        upsertAptitudeQuestion,
+        importAptitudeQuestions,
+        deleteAptitudeQuestion,
+        upsertInterestQuestion,
+        deleteInterestQuestion,
+        updateSettings,
+        logActivity,
+        resetDemoData,
+      }}
+    >
+      {children}
+    </DemoDataContext.Provider>
+  );
+};
+
+export function useDemoData(): DemoDataContextValue {
+  const ctx = useContext(DemoDataContext);
+  if (!ctx) {
+    throw new Error('useDemoData must be used within DemoDataProvider');
+  }
+  return ctx;
+}
