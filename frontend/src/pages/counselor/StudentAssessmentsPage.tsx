@@ -1,32 +1,24 @@
 import React, { useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import Button from '@mui/joy/Button';
-import Modal from '@mui/joy/Modal';
-import ModalDialog from '@mui/joy/ModalDialog';
-import DialogTitle from '@mui/joy/DialogTitle';
-import DialogContent from '@mui/joy/DialogContent';
-import DialogActions from '@mui/joy/DialogActions';
-import { CheckCircle2, Search, Send } from 'lucide-react';
-import { useAuth } from '@/context/AuthContext';
+import { CalendarDays, Mail, Search } from 'lucide-react';
 import { useDemoData } from '@/context/DemoDataContext';
-import { useNotification } from '@/context/NotificationContext';
+import type { StudentRecord } from '@/types';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { SectionCard } from '@/components/ui/SectionCard';
 import { getAssessmentStatusBadge, StatusBadge } from '@/components/ui/StatusBadge';
 import { EmptyState } from '@/components/ui/EmptyState';
-import { isCounselorReviewed } from '@/utils/recommendations/mockRecommendationEngine';
 import { TablePagination, useTablePagination } from '@/components/tables/TablePagination';
+import { SendInvitationModal } from '@/components/counseling/SendInvitationModal';
 
 export const StudentAssessmentsPage: React.FC = () => {
-  const { user } = useAuth();
-  const { students, sendBulkRecommendationsToStudents } = useDemoData();
-  const { notify } = useNotification();
+  const { students } = useDemoData();
+  const navigate = useNavigate();
 
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'completed' | 'incomplete'>('all');
-  const [bulkModalOpen, setBulkModalOpen] = useState(false);
-  const [bulkScope, setBulkScope] = useState<'unsent' | 'all_completed'>('unsent');
-  const [bulkMessage, setBulkMessage] = useState('');
+  const [inviteTargets, setInviteTargets] = useState<StudentRecord[]>([]);
+  const [inviteModalOpen, setInviteModalOpen] = useState(false);
 
   const completedStudents = useMemo(
     () =>
@@ -36,17 +28,13 @@ export const StudentAssessmentsPage: React.FC = () => {
     [students]
   );
 
-  const reviewedCompletedStudents = useMemo(
-    () => completedStudents.filter((s) => isCounselorReviewed(s)),
+  const uninvitedCompletedStudents = useMemo(
+    () =>
+      completedStudents.filter(
+        (s) => !(s.notifications ?? []).some((n) => n.kind === 'interview_invitation')
+      ),
     [completedStudents]
   );
-
-  const unsentCompletedStudents = useMemo(
-    () => reviewedCompletedStudents.filter((s) => (s.notifications?.length ?? 0) === 0),
-    [reviewedCompletedStudents]
-  );
-
-  const unreviewedCompletedCount = completedStudents.length - reviewedCompletedStudents.length;
 
   const rows = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -63,50 +51,50 @@ export const StudentAssessmentsPage: React.FC = () => {
 
   const rowsPagination = useTablePagination(rows, 10);
 
-  const targetStudents =
-    bulkScope === 'unsent' ? unsentCompletedStudents : reviewedCompletedStudents;
-
-  const handleOpenBulkModal = () => {
-    setBulkScope(unsentCompletedStudents.length > 0 ? 'unsent' : 'all_completed');
-    setBulkMessage('');
-    setBulkModalOpen(true);
+  const handleOpenBulkInvite = () => {
+    const targets =
+      uninvitedCompletedStudents.length > 0 ? uninvitedCompletedStudents : completedStudents;
+    if (targets.length === 0) return;
+    setInviteTargets(targets);
+    setInviteModalOpen(true);
   };
 
-  const handleConfirmBulkSend = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (targetStudents.length === 0) return;
-    const count = sendBulkRecommendationsToStudents(
-      targetStudents.map((s) => s.studentId),
-      user?.fullName ?? 'Dr. Elena Cruz, RGC',
-      bulkMessage
-    );
-    setBulkModalOpen(false);
-    notify(`Sent ${count} recommendation report(s) at once`, {
-      description: 'Students can now open their formatted SHS strand report in Notifications.',
-      variant: 'success',
-    });
+  const handleInviteStudent = (student: StudentRecord) => {
+    setInviteTargets([student]);
+    setInviteModalOpen(true);
   };
 
   return (
     <div className="space-y-6">
       <PageHeader
         title="Student Assessments"
-        description="Track Grade 10 assessment progress and send official strand recommendation reports to all completed students at once."
+        description="Track Grade 10 assessment progress, schedule exam sessions, and send 1-on-1 counseling interview invitations."
         breadcrumbs={[
           { label: 'Counselor Portal', to: '/counselor/dashboard' },
           { label: 'Student Assessments' },
         ]}
         actions={
-          <Button
-            size="sm"
-            disabled={completedStudents.length === 0}
-            startDecorator={<Send className="h-4 w-4" />}
-            onClick={handleOpenBulkModal}
-          >
-            {unsentCompletedStudents.length > 0
-              ? `Send All Pending Reports (${unsentCompletedStudents.length})`
-              : `Send Reports to All Completed (${completedStudents.length})`}
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              size="sm"
+              variant="outlined"
+              color="neutral"
+              startDecorator={<CalendarDays className="h-4 w-4" />}
+              onClick={() => navigate('/counselor/schedule')}
+            >
+              Schedule Exam
+            </Button>
+            <Button
+              size="sm"
+              disabled={completedStudents.length === 0}
+              startDecorator={<Mail className="h-4 w-4" />}
+              onClick={handleOpenBulkInvite}
+            >
+              {uninvitedCompletedStudents.length > 0
+                ? `Send 1-on-1 Invitations (${uninvitedCompletedStudents.length})`
+                : `Re-Invite Completed (${completedStudents.length})`}
+            </Button>
+          </div>
         }
       />
 
@@ -160,12 +148,12 @@ export const StudentAssessmentsPage: React.FC = () => {
             <table className="w-full table-fixed text-left border-collapse">
               <thead>
                 <tr className="border-b border-neutral-200 bg-neutral-50 text-[11px] font-semibold uppercase tracking-wider text-neutral-500">
-                  <th className="w-[26%] px-5 py-3.5">Student</th>
-                  <th className="w-[15%] px-4 py-3.5">Aptitude</th>
-                  <th className="w-[10%] px-4 py-3.5 text-right">Score</th>
-                  <th className="w-[21%] px-4 py-3.5">Top Interest Domain</th>
-                  <th className="w-[16%] px-4 py-3.5">Report Delivery</th>
-                  <th className="w-[12%] px-5 py-3.5 text-right">Action</th>
+                  <th className="w-[24%] px-5 py-3.5">Student</th>
+                  <th className="w-[14%] px-4 py-3.5">Aptitude</th>
+                  <th className="w-[9%] px-4 py-3.5 text-right">Score</th>
+                  <th className="w-[19%] px-4 py-3.5">Top Interest Domain</th>
+                  <th className="w-[15%] px-4 py-3.5">Invitation Status</th>
+                  <th className="w-[19%] px-5 py-3.5 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-neutral-100 text-sm">
@@ -175,7 +163,9 @@ export const StudentAssessmentsPage: React.FC = () => {
                         (a, b) => b.normalizedScore - a.normalizedScore
                       )[0]
                     : null;
-                  const reportSent = (s.notifications?.length ?? 0) > 0;
+                  const invited = (s.notifications ?? []).some(
+                    (n) => n.kind === 'interview_invitation'
+                  );
                   const isReady =
                     s.aptitudeStatus === 'completed' && s.interestStatus === 'completed';
 
@@ -208,21 +198,30 @@ export const StudentAssessmentsPage: React.FC = () => {
                         )}
                       </td>
                       <td className="px-4 py-3.5">
-                        {reportSent ? (
-                          <StatusBadge label="Sent to Student" tone="success" />
+                        {invited ? (
+                          <StatusBadge label="Invited" tone="success" />
                         ) : isReady ? (
-                          <StatusBadge label="Ready to Send" tone="warning" />
+                          <StatusBadge label="Ready to Invite" tone="warning" />
                         ) : (
                           <StatusBadge label="Awaiting Exam" tone="neutral" />
                         )}
                       </td>
-                      <td className="px-5 py-3.5 text-right">
-                        <Link
-                          to={`/counselor/students/${s.studentId}`}
-                          className="inline-flex items-center rounded-md border border-neutral-200 bg-white px-3 py-1.5 text-xs font-medium text-neutral-700 hover:border-red-300 hover:bg-red-50 hover:text-red-800 transition-colors"
-                        >
-                          Inspect
-                        </Link>
+                      <td className="px-5 py-3.5">
+                        <div className="flex items-center justify-end gap-1.5">
+                          <Link
+                            to={`/counselor/students/${s.studentId}`}
+                            className="inline-flex items-center rounded-md border border-neutral-200 bg-white px-2.5 py-1 text-xs font-medium text-neutral-700 hover:border-red-300 hover:bg-red-50 hover:text-red-800 transition-colors"
+                          >
+                            Inspect
+                          </Link>
+                          <button
+                            type="button"
+                            onClick={() => handleInviteStudent(s)}
+                            className="inline-flex items-center rounded-md border border-red-200 bg-red-50 px-2.5 py-1 text-xs font-medium text-red-700 hover:bg-red-700 hover:text-white transition-colors"
+                          >
+                            {invited ? 'Re-Invite' : 'Invite'}
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   );
@@ -240,102 +239,11 @@ export const StudentAssessmentsPage: React.FC = () => {
         />
       </SectionCard>
 
-      {/* Bulk Send All Reports Modal */}
-      <Modal open={bulkModalOpen} onClose={() => setBulkModalOpen(false)}>
-        <ModalDialog variant="outlined" sx={{ maxWidth: 500, width: '92%' }}>
-          <DialogTitle sx={{ fontSize: '1rem', fontWeight: 600 }}>
-            Send Recommendation Reports in Bulk
-          </DialogTitle>
-          <DialogContent>
-            <form id="bulk-send-form" onSubmit={handleConfirmBulkSend} className="space-y-4 pt-1">
-              <p className="text-xs text-neutral-600 leading-relaxed">
-                Release each student's individualized Senior High School Strand Recommendation
-                Report directly to their Notifications bell in one action.
-              </p>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                <button
-                  type="button"
-                  onClick={() => setBulkScope('unsent')}
-                  className={`text-left rounded-lg border p-3 transition-colors ${
-                    bulkScope === 'unsent'
-                      ? 'border-red-700 bg-red-50/70'
-                      : 'border-neutral-200 bg-white hover:bg-neutral-50'
-                  }`}
-                >
-                  <p className="text-xs font-semibold text-neutral-900">
-                    Pending / Unsent Only
-                  </p>
-                  <p className="mt-0.5 font-mono text-sm font-bold text-red-700">
-                    {unsentCompletedStudents.length} student(s)
-                  </p>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setBulkScope('all_completed')}
-                  className={`text-left rounded-lg border p-3 transition-colors ${
-                    bulkScope === 'all_completed'
-                      ? 'border-red-700 bg-red-50/70'
-                      : 'border-neutral-200 bg-white hover:bg-neutral-50'
-                  }`}
-                >
-                  <p className="text-xs font-semibold text-neutral-900">
-                    All Reviewed &amp; Completed
-                  </p>
-                  <p className="mt-0.5 font-mono text-sm font-bold text-neutral-800">
-                    {reviewedCompletedStudents.length} student(s)
-                  </p>
-                </button>
-              </div>
-
-              {unreviewedCompletedCount > 0 && (
-                <div className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
-                  {unreviewedCompletedCount} completed student(s) are excluded from bulk release because they have not passed Counselor Review yet. Inspect their profile to record a review first.
-                </div>
-              )}
-
-              <div>
-                <label className="block text-xs font-medium text-neutral-700 mb-1">
-                  Shared Counselor Note (Optional)
-                </label>
-                <textarea
-                  rows={3}
-                  value={bulkMessage}
-                  onChange={(e) => setBulkMessage(e.target.value)}
-                  placeholder="Optional message included in every student's official strand report..."
-                  className="w-full rounded-md border border-neutral-300 bg-white px-3 py-2 text-xs sm:text-sm text-neutral-900 focus:border-red-600 focus:outline-none"
-                />
-              </div>
-
-              {targetStudents.length === 0 && (
-                <div className="flex items-center gap-2 rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-800">
-                  <CheckCircle2 className="h-4 w-4 shrink-0" />
-                  <span>All completed students have already received their reports!</span>
-                </div>
-              )}
-            </form>
-          </DialogContent>
-          <DialogActions>
-            <Button
-              type="submit"
-              form="bulk-send-form"
-              size="sm"
-              disabled={targetStudents.length === 0}
-              startDecorator={<Send className="h-3.5 w-3.5" />}
-            >
-              Send {targetStudents.length} Report(s) Now
-            </Button>
-            <Button
-              variant="plain"
-              color="neutral"
-              size="sm"
-              onClick={() => setBulkModalOpen(false)}
-            >
-              Cancel
-            </Button>
-          </DialogActions>
-        </ModalDialog>
-      </Modal>
+      <SendInvitationModal
+        open={inviteModalOpen}
+        onClose={() => setInviteModalOpen(false)}
+        targetStudents={inviteTargets}
+      />
     </div>
   );
 };

@@ -150,13 +150,12 @@ export const AptitudeQuestionsPage: React.FC = () => {
     }
   };
 
+  const isCounselor = user?.role === 'counselor';
+  const actorName = user?.fullName ?? (isCounselor ? 'Guidance Counselor' : 'Master Admin');
+
   const handleConfirmImport = () => {
     if (!parseResult || parseResult.questions.length === 0) return;
-    importAptitudeQuestions(
-      parseResult.questions,
-      uploadMode,
-      user?.fullName ?? 'Master Admin'
-    );
+    importAptitudeQuestions(parseResult.questions, uploadMode, actorName);
     setUploadOpen(false);
     notify(`Imported ${parseResult.questions.length} aptitude question(s)`, {
       description:
@@ -185,7 +184,7 @@ export const AptitudeQuestionsPage: React.FC = () => {
       status: form.status,
       version: form.version,
     };
-    upsertAptitudeQuestion(payload, user?.fullName ?? 'Master Admin');
+    upsertAptitudeQuestion(payload, actorName);
     setModalOpen(false);
     notify('Aptitude question saved', {
       description: `Item ${payload.id} is synced with the Student Portal prototype assessment.`,
@@ -195,7 +194,7 @@ export const AptitudeQuestionsPage: React.FC = () => {
 
   const handleConfirmDelete = () => {
     if (!deleteTarget) return;
-    deleteAptitudeQuestion(deleteTarget.id, user?.fullName ?? 'Master Admin');
+    deleteAptitudeQuestion(deleteTarget.id, actorName);
     notify('Aptitude question deleted', { description: deleteTarget.id, variant: 'warning' });
     setDeleteTarget(null);
   };
@@ -206,7 +205,9 @@ export const AptitudeQuestionsPage: React.FC = () => {
         title="Aptitude Questions Bank"
         description="Add, edit, archive, or bulk-upload test questionnaires via CSV or Excel spreadsheets."
         breadcrumbs={[
-          { label: 'Admin Portal', to: '/admin/dashboard' },
+          isCounselor
+            ? { label: 'Counselor Portal', to: '/counselor/dashboard' }
+            : { label: 'Admin Portal', to: '/admin/dashboard' },
           { label: 'Aptitude Questions' },
         ]}
         actions={
@@ -369,7 +370,13 @@ export const AptitudeQuestionsPage: React.FC = () => {
       </SectionCard>
 
       {/* Bulk Upload CSV / Excel Modal */}
-      <Modal open={uploadOpen} onClose={() => setUploadOpen(false)}>
+      <Modal
+        open={uploadOpen}
+        onClose={(_e, reason) => {
+          if (reason === 'backdropClick' || reason === 'escapeKeyDown') return;
+          setUploadOpen(false);
+        }}
+      >
         <ModalDialog
           variant="outlined"
           sx={{ maxWidth: 660, width: '94%', maxHeight: '90vh', overflow: 'auto' }}
@@ -571,7 +578,13 @@ export const AptitudeQuestionsPage: React.FC = () => {
       </Modal>
 
       {/* Add/Edit Single Question Modal */}
-      <Modal open={modalOpen} onClose={() => setModalOpen(false)}>
+      <Modal
+        open={modalOpen}
+        onClose={(_e, reason) => {
+          if (reason === 'backdropClick' || reason === 'escapeKeyDown') return;
+          setModalOpen(false);
+        }}
+      >
         <ModalDialog
           variant="outlined"
           sx={{ maxWidth: 560, width: '94%', maxHeight: '90vh', overflow: 'auto' }}

@@ -1,12 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import Button from '@mui/joy/Button';
-import Modal from '@mui/joy/Modal';
-import ModalDialog from '@mui/joy/ModalDialog';
-import DialogTitle from '@mui/joy/DialogTitle';
-import DialogContent from '@mui/joy/DialogContent';
-import DialogActions from '@mui/joy/DialogActions';
-import { ArrowLeft, Calendar, PlusCircle, Send } from 'lucide-react';
+import { ArrowLeft, Calendar, Mail, PlusCircle } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { useDemoData } from '@/context/DemoDataContext';
 import { useNotification } from '@/context/NotificationContext';
@@ -29,12 +24,13 @@ import {
   InterestBarChart,
 } from '@/components/charts/StudentProfileCharts';
 import { MockShapExplainabilityPanel } from '@/components/recommendation/MockShapExplainabilityPanel';
+import { SendInvitationModal } from '@/components/counseling/SendInvitationModal';
 
 export const StudentDetailPage: React.FC = () => {
   const { studentId } = useParams<{ studentId: string }>();
   const navigate = useNavigate();
   const { user } = useAuth();
-  const { getStudentById, addCounselorNote, sendRecommendationToStudent } = useDemoData();
+  const { getStudentById, addCounselorNote } = useDemoData();
   const { notify } = useNotification();
 
   const student = studentId ? getStudentById(studentId) : undefined;
@@ -50,8 +46,7 @@ export const StudentDetailPage: React.FC = () => {
   );
   const [followUpDate, setFollowUpDate] = useState('');
   const [discussedStrands, setDiscussedStrands] = useState<string[]>(['STEM']);
-  const [sendModalOpen, setSendModalOpen] = useState(false);
-  const [sendMessage, setSendMessage] = useState('');
+  const [inviteModalOpen, setInviteModalOpen] = useState(false);
 
   if (!student || !report) {
     return (
@@ -101,20 +96,9 @@ export const StudentDetailPage: React.FC = () => {
     });
   };
 
-  const handleSendReport = (e: React.FormEvent) => {
-    e.preventDefault();
-    sendRecommendationToStudent(
-      student.studentId,
-      user?.fullName ?? 'Dr. Elena Cruz, RGC',
-      sendMessage
-    );
-    setSendModalOpen(false);
-    setSendMessage('');
-    notify('Recommendation report sent to student', {
-      description: `${student.fullName} will receive a notification with their formatted ${report.rankedStrands[0].shortName} report.`,
-      variant: 'success',
-    });
-  };
+  const hasInterviewInvitation = (student.notifications ?? []).some(
+    (n) => n.kind === 'interview_invitation'
+  );
 
   return (
     <div className="space-y-6">
@@ -129,17 +113,13 @@ export const StudentDetailPage: React.FC = () => {
         actions={
           <div className="flex flex-wrap items-center gap-2">
             {getConsultationBadge(student.consultationStatus)}
-            {report.isCompleteProfile && (
-              <Button
-                size="sm"
-                startDecorator={<Send className="h-3.5 w-3.5" />}
-                onClick={() => setSendModalOpen(true)}
-              >
-                {student.notifications?.length > 0
-                  ? 'Resend Report to Student'
-                  : 'Send Report to Student'}
-              </Button>
-            )}
+            <Button
+              size="sm"
+              startDecorator={<Mail className="h-3.5 w-3.5" />}
+              onClick={() => setInviteModalOpen(true)}
+            >
+              {hasInterviewInvitation ? 'Resend 1-on-1 Invitation' : 'Send 1-on-1 Invitation'}
+            </Button>
             <Button
               size="sm"
               variant="outlined"
@@ -422,59 +402,12 @@ export const StudentDetailPage: React.FC = () => {
         </SectionCard>
       </div>
 
-      {/* Send Official Recommendation Report Modal */}
-      <Modal open={sendModalOpen} onClose={() => setSendModalOpen(false)}>
-        <ModalDialog variant="outlined" sx={{ maxWidth: 480, width: '92%' }}>
-          <DialogTitle sx={{ fontSize: '1rem', fontWeight: 600 }}>
-            Send Strand Recommendation Report
-          </DialogTitle>
-          <DialogContent>
-            <form id="send-rec-form" onSubmit={handleSendReport} className="space-y-3 pt-1">
-              <div className="rounded-lg border border-red-200 bg-red-50/60 p-3 text-xs">
-                <p className="font-semibold text-neutral-900">
-                  Recipient: {student.fullName} ({student.studentId})
-                </p>
-                <p className="mt-0.5 text-neutral-700">
-                  Top Recommended Strand:{' '}
-                  <strong className="text-red-600">
-                    {report.rankedStrands[0].shortName} ({report.rankedStrands[0].demoAlignmentScore}%)
-                  </strong>
-                </p>
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-neutral-700 mb-1">
-                  Personal Message to Student (Optional)
-                </label>
-                <textarea
-                  rows={4}
-                  value={sendMessage}
-                  onChange={(e) => setSendMessage(e.target.value)}
-                  placeholder="Write a brief encouraging note or consultation instructions that will appear inside the student's formatted report..."
-                  className="w-full rounded-md border border-neutral-300 bg-white px-3 py-2 text-xs sm:text-sm text-neutral-900 focus:border-red-400 focus:outline-none"
-                />
-              </div>
-            </form>
-          </DialogContent>
-          <DialogActions>
-            <Button
-              type="submit"
-              form="send-rec-form"
-              size="sm"
-              startDecorator={<Send className="h-3.5 w-3.5" />}
-            >
-              Send Official Report
-            </Button>
-            <Button
-              variant="plain"
-              color="neutral"
-              size="sm"
-              onClick={() => setSendModalOpen(false)}
-            >
-              Cancel
-            </Button>
-          </DialogActions>
-        </ModalDialog>
-      </Modal>
+      {/* Send 1-on-1 Interview Invitation Modal */}
+      <SendInvitationModal
+        open={inviteModalOpen}
+        onClose={() => setInviteModalOpen(false)}
+        targetStudents={[student]}
+      />
     </div>
   );
 };

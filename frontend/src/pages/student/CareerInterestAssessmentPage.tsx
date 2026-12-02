@@ -1,10 +1,15 @@
 import React, { useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import Button from '@mui/joy/Button';
 import {
+  CalendarDays,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  Clock,
   Compass,
+  Lock,
+  MapPin,
   RotateCcw,
   Save,
   Send,
@@ -13,6 +18,11 @@ import { INTEREST_DOMAINS, INTEREST_DOMAIN_META, LIKERT_OPTIONS } from '@/data/s
 import { useCurrentStudent } from '@/hooks/useCurrentStudent';
 import { useDemoData } from '@/context/DemoDataContext';
 import { useNotification } from '@/context/NotificationContext';
+import {
+  formatReadableDate,
+  formatTime12h,
+  getStudentExamAccess,
+} from '@/utils/schedule/scheduleHelpers';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { SectionCard } from '@/components/ui/SectionCard';
 import { StatusBadge } from '@/components/ui/StatusBadge';
@@ -23,8 +33,10 @@ type Stage = 'intro' | 'active' | 'review' | 'completed';
 
 export const CareerInterestAssessmentPage: React.FC = () => {
   const student = useCurrentStudent();
-  const { interestQuestions, saveInterestDraft, submitInterestAssessment } = useDemoData();
+  const { interestQuestions, schedules, saveInterestDraft, submitInterestAssessment } =
+    useDemoData();
   const { notify } = useNotification();
+  const navigate = useNavigate();
 
   const activeQuestions = useMemo(
     () => interestQuestions.filter((q) => q.status === 'active'),
@@ -55,7 +67,23 @@ export const CareerInterestAssessmentPage: React.FC = () => {
   );
   const [confirmOpen, setConfirmOpen] = useState(false);
 
+  const examAccess = useMemo(
+    () =>
+      student
+        ? getStudentExamAccess(schedules, student, 'interest')
+        : {
+            canTake: false,
+            activeEvent: null,
+            nextEvent: null,
+            lastEndedEvent: null,
+            matchingEvents: [],
+          },
+    [schedules, student]
+  );
+
   if (!student) return null;
+
+  const isLockedOut = stage !== 'completed' && !examAccess.canTake;
 
   const totalCount = activeQuestions.length;
   const answeredCount = activeQuestions.filter((q) => responses[q.id] !== undefined).length;
@@ -68,7 +96,7 @@ export const CareerInterestAssessmentPage: React.FC = () => {
           title="Career Interest Assessment"
           description="Independent 7-domain, 5-point Likert interest inventory for SHS strand profiling."
           breadcrumbs={[
-            { label: 'Student Portal', to: '/student/dashboard' },
+            { label: 'Student Portal', to: '/student/aptitude' },
             { label: 'Career Interest Assessment' },
           ]}
         />
@@ -125,11 +153,11 @@ export const CareerInterestAssessmentPage: React.FC = () => {
         title="Career Interest Assessment"
         description="Independent 7-domain Likert inventory measuring curiosity across academic, technical, creative, and social domains."
         breadcrumbs={[
-          { label: 'Student Portal', to: '/student/dashboard' },
+          { label: 'Student Portal', to: '/student/aptitude' },
           { label: 'Career Interest Assessment' },
         ]}
         actions={
-          stage === 'active' ? (
+          !isLockedOut && stage === 'active' ? (
             <Button
               size="sm"
               variant="outlined"
@@ -143,8 +171,77 @@ export const CareerInterestAssessmentPage: React.FC = () => {
         }
       />
 
-      {/* STAGE 1: INTRO */}
-      {stage === 'intro' && (
+      {isLockedOut ? (
+        <SectionCard>
+          <div className="mx-auto max-w-lg py-8 text-center space-y-4">
+            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-amber-50 text-amber-700 border border-amber-200">
+              <Lock className="h-5 w-5" />
+            </div>
+            <div>
+              <h2 className="text-base font-semibold text-neutral-900">
+                Career Interest Assessment Locked — Outside Assigned Schedule
+              </h2>
+              <p className="mt-1.5 text-xs sm:text-sm text-neutral-600 leading-relaxed">
+                Students can only take the Career Interest Assessment during the exam window
+                assigned by their Guidance Counselor.
+              </p>
+            </div>
+
+            {examAccess.nextEvent ? (
+              <div className="rounded-lg border border-amber-200 bg-amber-50/60 p-4 text-left text-xs space-y-1.5">
+                <p className="font-semibold text-amber-900">
+                  Upcoming Scheduled Exam: {examAccess.nextEvent.title}
+                </p>
+                <p className="flex items-center gap-1.5 text-neutral-700">
+                  <CalendarDays className="h-3.5 w-3.5 text-amber-700 shrink-0" />
+                  <span>{formatReadableDate(examAccess.nextEvent.date)}</span>
+                </p>
+                <p className="flex items-center gap-1.5 text-neutral-700">
+                  <Clock className="h-3.5 w-3.5 text-amber-700 shrink-0" />
+                  <span>
+                    {formatTime12h(examAccess.nextEvent.startTime)} –{' '}
+                    {formatTime12h(examAccess.nextEvent.endTime)}
+                  </span>
+                </p>
+                <p className="flex items-center gap-1.5 text-neutral-700">
+                  <MapPin className="h-3.5 w-3.5 text-amber-700 shrink-0" />
+                  <span>{examAccess.nextEvent.venue}</span>
+                </p>
+              </div>
+            ) : (
+              <div className="rounded-lg border border-neutral-200 bg-neutral-50 px-4 py-3 text-xs text-neutral-600">
+                No upcoming Career Interest schedule has been assigned to you or Section{' '}
+                <strong>{student.section}</strong> yet. Please check with your Guidance Counselor.
+              </div>
+            )}
+
+            <div className="pt-1 flex justify-center">
+              <Button
+                size="sm"
+                startDecorator={<CalendarDays className="h-4 w-4" />}
+                onClick={() => navigate('/student/schedule')}
+              >
+                Open Schedule Calendar
+              </Button>
+            </div>
+          </div>
+        </SectionCard>
+      ) : (
+        <>
+          {stage !== 'completed' && examAccess.activeEvent && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-200 bg-emerald-50/70 px-4 py-2.5 text-xs text-emerald-900">
+              <span className="font-semibold">
+                Active Exam Schedule: {examAccess.activeEvent.title}
+              </span>
+              <span className="font-mono text-[11px]">
+                Open until {formatTime12h(examAccess.activeEvent.endTime)} •{' '}
+                {examAccess.activeEvent.venue}
+              </span>
+            </div>
+          )}
+
+          {/* STAGE 1: INTRO */}
+          {stage === 'intro' && (
         <SectionCard
           title="Before You Begin"
           subtitle="Rate each statement honestly from 1 (Not Interested) to 5 (Very Interested). There are no right or wrong answers."
@@ -411,14 +508,19 @@ export const CareerInterestAssessmentPage: React.FC = () => {
                 size="sm"
                 variant="outlined"
                 color="neutral"
+                disabled={!examAccess.canTake}
                 startDecorator={<RotateCcw className="h-3.5 w-3.5" />}
                 onClick={handleStartRetake}
               >
-                Retake Career Interest Assessment
+                {examAccess.canTake
+                  ? 'Retake Career Interest Assessment'
+                  : 'Retake Locked (Outside Schedule)'}
               </Button>
             </div>
           </div>
         </SectionCard>
+      )}
+        </>
       )}
 
       <ConfirmDialog

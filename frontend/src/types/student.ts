@@ -62,6 +62,8 @@ export interface AssessmentHistoryItem {
 export interface StudentNotification {
   id: string;
   studentId: string;
+  kind?: 'report' | 'interview_invitation' | 'exam_schedule';
+  scheduleId?: string;
   title: string;
   sentBy: string;
   sentAt: string;
@@ -75,6 +77,12 @@ export interface StudentNotification {
   simpleReason: string;
   keyHighlights: string[];
   counselorMessage: string;
+  /** 1-on-1 Interview Invitation or Exam Schedule details */
+  scheduledDate?: string;
+  scheduledStartTime?: string;
+  scheduledEndTime?: string;
+  scheduledVenue?: string;
+  invitationLetter?: string;
 }
 
 export interface PhysicalAthleticContext {

@@ -7,6 +7,7 @@ import {
   parseAptitudeRows,
 } from '@/utils/import/aptitudeFileParser';
 import { getDashboardPathForRole } from '@/context/AuthContext';
+import { demoDataService } from '@/services/demo/demoDataService';
 import {
   calculateAptitudeResult,
   calculateInterestResult,
@@ -21,9 +22,27 @@ const SAMPLE_UPLOADED_QUESTIONS = parseAptitudeRows(APTITUDE_TEMPLATE_ROWS).ques
 
 describe('Phase 1 Workflow Integrity & Cross-Portal Consistency', () => {
   it('maps each role to its dedicated portal dashboard path', () => {
-    expect(getDashboardPathForRole('student')).toBe('/student/dashboard');
+    expect(getDashboardPathForRole('student')).toBe('/student/aptitude');
     expect(getDashboardPathForRole('counselor')).toBe('/counselor/dashboard');
     expect(getDashboardPathForRole('admin')).toBe('/admin/dashboard');
+  });
+
+  it('wipes all aptitude scores, interest results, counseling notes, notifications, logs, and aptitude bank on resetAll()', () => {
+    const wiped = demoDataService.resetAll();
+    expect(wiped.aptitudeQuestions).toHaveLength(0);
+    expect(wiped.activityLogs).toHaveLength(0);
+    wiped.students.forEach((s) => {
+      expect(s.aptitudeStatus).toBe('not_started');
+      expect(s.aptitudeResult).toBeNull();
+      expect(s.interestStatus).toBe('not_started');
+      expect(s.interestResult).toBeNull();
+      expect(s.pathwayStatus).toBe('not_started');
+      expect(s.pathwayPreference).toBeNull();
+      expect(s.consultationStatus).toBe('pending');
+      expect(s.counselorNotes).toHaveLength(0);
+      expect(s.history).toHaveLength(0);
+      expect(s.notifications).toHaveLength(0);
+    });
   });
 
   it('links demo student accounts to matching records in the centralized student dataset', () => {
