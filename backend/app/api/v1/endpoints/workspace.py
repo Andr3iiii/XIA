@@ -7,9 +7,29 @@ from sqlalchemy.orm import Session
 
 from app.api.dependencies import get_current_user, require_roles
 from app.core.database import get_db
-from app.models.recommendation import SystemSetting
-from app.models.student import Student
-from app.models.user import User
+from app.models.assessment import (
+    AptitudeAttempt,
+    AptitudeResponse,
+    InterestAttempt,
+    InterestResponse,
+    QuestionImportBatch,
+)
+from app.models.recommendation import (
+    CounselingNote,
+    Notification,
+    Recommendation,
+    RecommendationReport,
+    RecommendationStrandScore,
+    ShapExplanation,
+    SystemSetting,
+)
+from app.models.student import (
+    AcademicRecord,
+    PathwayPreference,
+    PhysicalAthleticProfile,
+    Student,
+)
+from app.models.user import AuditLog, RefreshToken, User
 
 router = APIRouter(prefix="/workspace", tags=["Workspace Sync"])
 
@@ -37,14 +57,15 @@ def _read_list_bucket(db: Session, key: str) -> List[Any]:
     return list(value) if isinstance(value, list) else []
 
 
-def _write_bucket(db: Session, key: str, payload: Any) -> None:
+def _write_bucket(db: Session, key: str, payload: Any, *, commit: bool = True) -> None:
     wrapped = {"items": payload} if isinstance(payload, list) else payload
     row = db.query(SystemSetting).filter(SystemSetting.key == key).first()
     if row is None:
         db.add(SystemSetting(key=key, value=wrapped))
     else:
         row.value = wrapped
-    db.commit()
+    if commit:
+        db.commit()
 
 
 def _serialize_db_user(u: User, st: Optional[Student]) -> Dict[str, Any]:
@@ -321,13 +342,156 @@ def reset_workspace(
     current_user: User = Depends(require_roles("admin")),
     db: Session = Depends(get_db),
 ):
-    non_admins = db.query(User).filter(User.id != current_user.id, User.role != "admin").all()
-    for u in non_admins:
-        db.delete(u)
-    db.commit()
+    """
+    Atomically reset non-admin workspace accounts, student records, and synced buckets.
+    Deletes dependent child rows in strict FK order inside a single transaction so
+    SQLAlchemy never emits `UPDATE students SET user_id = NULL` against the NOT NULL constraint.
+    """
+    try:
+        target_user_ids = [
+            row[0]
+            for row in db.query(User.id)
+            .filter(User.id != current_user.id, User.role != "admin")
+            .all()
+        ]
 
-    _write_bucket(db, BUCKET_KEY_MAP["students"], [])
-    _write_bucket(db, BUCKET_KEY_MAP["aptitude_questions"], [])
-    _write_bucket(db, BUCKET_KEY_MAP["schedules"], [])
-    _write_bucket(db, BUCKET_KEY_MAP["activity_logs"], [])
+        if target_user_ids:
+            target_student_ids = [
+                row[0]
+                for row in db.query(Student.id)
+                .filter(Student.user_id.in_(target_user_ids))
+                .all()
+            ]
+
+            # Clear nullable FK references pointing to users being removed
+            db.query(Student).filter(
+                Student.assigned_counselor_id.in_(target_user_ids)
+            ).update({Student.assigned_counselor_id: None}, synchronize_session=False)
+            db.query(Recommendation).filter(
+                Recommendation.reviewed_by_counselor_id.in_(target_user_ids)
+            ).update({Recommendation.reviewed_by_counselor_id: None}, synchronize_session=False)
+            db.query(AuditLog).filter(
+                AuditLog.actor_user_id.in_(target_user_ids)
+            ).update({AuditLog.actor_user_id: None}, synchronize_session=False)
+            db.query(QuestionImportBatch).filter(
+                QuestionImportBatch.uploaded_by_user_id.in_(target_user_ids)
+            ).update({QuestionImportBatch.uploaded_by_user_id: None}, synchronize_session=False)
+
+            # Delete reports, notifications, notes, recommendations, attempts, and student profiles in FK order
+            report_filters = [RecommendationReport.released_by_counselor_id.in_(target_user_ids)]
+            if target_student_ids:
+                report_filters.append(RecommendationReport.student_id.in_(target_student_ids))
+            target_report_ids = [
+                row[0]
+                for row in db.query(RecommendationReport.id)
+                .filter(
+                    report_filters[0]
+                    if len(report_filters) == 1
+                    else (report_filters[0] | report_filters[1])
+                )
+                .all()
+            ]
+            if target_report_ids:
+                db.query(Notification).filter(
+                    Notification.report_id.in_(target_report_ids)
+                ).update({Notification.report_id: None}, synchronize_session=False)
+                db.query(RecommendationReport).filter(
+                    RecommendationReport.id.in_(target_report_ids)
+                ).delete(synchronize_session=False)
+
+            db.query(Notification).filter(
+                Notification.user_id.in_(target_user_ids)
+            ).delete(synchronize_session=False)
+
+            if target_student_ids:
+                db.query(CounselingNote).filter(
+                    CounselingNote.student_id.in_(target_student_ids)
+                    | CounselingNote.counselor_id.in_(target_user_ids)
+                ).delete(synchronize_session=False)
+
+                target_rec_ids = [
+                    row[0]
+                    for row in db.query(Recommendation.id)
+                    .filter(Recommendation.student_id.in_(target_student_ids))
+                    .all()
+                ]
+                if target_rec_ids:
+                    db.query(RecommendationStrandScore).filter(
+                        RecommendationStrandScore.recommendation_id.in_(target_rec_ids)
+                    ).delete(synchronize_session=False)
+                    db.query(ShapExplanation).filter(
+                        ShapExplanation.recommendation_id.in_(target_rec_ids)
+                    ).delete(synchronize_session=False)
+                    db.query(Recommendation).filter(
+                        Recommendation.id.in_(target_rec_ids)
+                    ).delete(synchronize_session=False)
+
+                target_apt_attempt_ids = [
+                    row[0]
+                    for row in db.query(AptitudeAttempt.id)
+                    .filter(AptitudeAttempt.student_id.in_(target_student_ids))
+                    .all()
+                ]
+                if target_apt_attempt_ids:
+                    db.query(AptitudeResponse).filter(
+                        AptitudeResponse.attempt_id.in_(target_apt_attempt_ids)
+                    ).delete(synchronize_session=False)
+                    db.query(AptitudeAttempt).filter(
+                        AptitudeAttempt.id.in_(target_apt_attempt_ids)
+                    ).delete(synchronize_session=False)
+
+                target_int_attempt_ids = [
+                    row[0]
+                    for row in db.query(InterestAttempt.id)
+                    .filter(InterestAttempt.student_id.in_(target_student_ids))
+                    .all()
+                ]
+                if target_int_attempt_ids:
+                    db.query(InterestResponse).filter(
+                        InterestResponse.attempt_id.in_(target_int_attempt_ids)
+                    ).delete(synchronize_session=False)
+                    db.query(InterestAttempt).filter(
+                        InterestAttempt.id.in_(target_int_attempt_ids)
+                    ).delete(synchronize_session=False)
+
+                db.query(AcademicRecord).filter(
+                    AcademicRecord.student_id.in_(target_student_ids)
+                ).delete(synchronize_session=False)
+                db.query(PathwayPreference).filter(
+                    PathwayPreference.student_id.in_(target_student_ids)
+                ).delete(synchronize_session=False)
+                db.query(PhysicalAthleticProfile).filter(
+                    PhysicalAthleticProfile.student_id.in_(target_student_ids)
+                ).delete(synchronize_session=False)
+
+                db.query(Student).filter(
+                    Student.id.in_(target_student_ids)
+                ).delete(synchronize_session=False)
+            else:
+                db.query(CounselingNote).filter(
+                    CounselingNote.counselor_id.in_(target_user_ids)
+                ).delete(synchronize_session=False)
+
+            db.query(RefreshToken).filter(
+                RefreshToken.user_id.in_(target_user_ids)
+            ).delete(synchronize_session=False)
+
+            db.query(User).filter(
+                User.id.in_(target_user_ids)
+            ).delete(synchronize_session=False)
+
+        # Clear workspace sync buckets in the exact same atomic transaction
+        _write_bucket(db, BUCKET_KEY_MAP["students"], [], commit=False)
+        _write_bucket(db, BUCKET_KEY_MAP["aptitude_questions"], [], commit=False)
+        _write_bucket(db, BUCKET_KEY_MAP["schedules"], [], commit=False)
+        _write_bucket(db, BUCKET_KEY_MAP["activity_logs"], [], commit=False)
+
+        db.commit()
+    except Exception as exc:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Workspace reset failed and all changes were rolled back.",
+        ) from exc
+
     return {"ok": True}

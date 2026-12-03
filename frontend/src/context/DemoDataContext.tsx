@@ -1689,6 +1689,17 @@ function buildNewStudentRecord(
   );
 
   const resetDemoData = useCallback(() => {
+    if (isBackendApiEnabled()) {
+      void (async () => {
+        try {
+          await workspaceApi.reset();
+          await refreshFromServer();
+        } catch (err) {
+          console.error('[WorkspaceSync] Failed to reset backend workspace:', err);
+        }
+      })();
+      return;
+    }
     const fresh = demoDataService.resetAll();
     setUsers(fresh.users);
     setStudents(fresh.students);
@@ -1697,11 +1708,6 @@ function buildNewStudentRecord(
     setSchedules(fresh.schedules);
     setActivityLogs(fresh.activityLogs);
     setSettings(fresh.settings);
-    if (isBackendApiEnabled()) {
-      window.setTimeout(() => {
-        void refreshFromServer();
-      }, 300);
-    }
   }, [refreshFromServer]);
 
   const createAccountAsync = useCallback(

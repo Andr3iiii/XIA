@@ -30,7 +30,13 @@ class User(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
-    student_profile = relationship("Student", back_populates="user", uselist=False, foreign_keys="Student.user_id")
+    student_profile = relationship(
+        "Student",
+        back_populates="user",
+        uselist=False,
+        foreign_keys="Student.user_id",
+        cascade="all, delete-orphan",
+    )
 
 
 class RefreshToken(Base):
