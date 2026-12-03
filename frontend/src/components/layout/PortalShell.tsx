@@ -15,6 +15,10 @@ import {
 import uncLogo from '@/assets/unc image.png';
 import { useAuth } from '@/context/AuthContext';
 import { useDemoData } from '@/context/DemoDataContext';
+import {
+  saveProctorViolationNotice,
+  useStudentSingleTabGuard,
+} from '@/hooks/useExamProctorLock';
 import type { StudentNotification } from '@/types';
 import { formatReadableDate, formatTime12h } from '@/utils/schedule/scheduleHelpers';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
@@ -71,6 +75,14 @@ export const PortalShell: React.FC<PortalShellProps> = ({
 
   const notifications = currentStudent?.notifications ?? [];
   const unreadCount = notifications.filter((n) => !n.read).length;
+
+  useStudentSingleTabGuard(user?.role === 'student', () => {
+    saveProctorViolationNotice(
+      'You were automatically logged out because another tab of this portal was opened. Multiple tabs are not allowed for student accounts.'
+    );
+    logout();
+    navigate('/login', { replace: true });
+  });
 
   useEffect(() => {
     const handleOutsideClick = (e: MouseEvent) => {

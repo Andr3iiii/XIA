@@ -12,9 +12,18 @@ import {
   MapPin,
   Save,
   Send,
+  ShieldAlert,
 } from 'lucide-react';
 import { INTEREST_DOMAINS, INTEREST_DOMAIN_META, LIKERT_OPTIONS } from '@/data/strands';
 import { useCurrentStudent } from '@/hooks/useCurrentStudent';
+import {
+  disarmExamProctorForSubmission,
+  exitExamFullscreen,
+  requestExamFullscreen,
+  saveProctorViolationNotice,
+  useExamProctorLock,
+} from '@/hooks/useExamProctorLock';
+import { useAuth } from '@/context/AuthContext';
 import { useDemoData } from '@/context/DemoDataContext';
 import { useNotification } from '@/context/NotificationContext';
 import {
@@ -32,8 +41,14 @@ type Stage = 'intro' | 'active' | 'review' | 'completed';
 
 export const CareerInterestAssessmentPage: React.FC = () => {
   const student = useCurrentStudent();
-  const { interestQuestions, schedules, saveInterestDraft, submitInterestAssessment } =
-    useDemoData();
+  const { logout } = useAuth();
+  const {
+    interestQuestions,
+    schedules,
+    saveInterestDraft,
+    submitInterestAssessment,
+    terminateInterestWithZero,
+  } = useDemoData();
   const { notify } = useNotification();
   const navigate = useNavigate();
 
@@ -80,11 +95,31 @@ export const CareerInterestAssessmentPage: React.FC = () => {
     [schedules, student]
   );
 
-  if (!student) return null;
-
-  const isCompleted = student.interestStatus === 'completed' || Boolean(student.interestResult);
+  const isCompleted = Boolean(
+    student && (student.interestStatus === 'completed' || Boolean(student.interestResult))
+  );
   const effectiveStage: Stage = isCompleted ? 'completed' : stage;
   const isLockedOut = !isCompleted && !examAccess.canTake;
+  const isProctorArmed =
+    Boolean(student) &&
+    !isLockedOut &&
+    !isCompleted &&
+    (effectiveStage === 'active' || effectiveStage === 'review');
+
+  useExamProctorLock({
+    enabled: isProctorArmed,
+    onViolation: (reason) => {
+      if (!student) return;
+      terminateInterestWithZero(student.studentId, student.fullName, reason);
+      saveProctorViolationNotice(
+        `Career Interest Assessment terminated with a score of 0. You were automatically logged out because a tab switch or window exit was detected (${reason}).`
+      );
+      logout();
+      navigate('/login', { replace: true });
+    },
+  });
+
+  if (!student) return null;
 
   const totalCount = activeQuestions.length;
   const answeredCount = activeQuestions.filter((q) => responses[q.id] !== undefined).length;
@@ -141,7 +176,9 @@ export const CareerInterestAssessmentPage: React.FC = () => {
       }
       return;
     }
+    disarmExamProctorForSubmission();
     setConfirmOpen(false);
+    exitExamFullscreen();
     submitInterestAssessment(student.studentId, responses, student.fullName);
     setStage('completed');
     notify('Career Interest Assessment submitted', {
@@ -231,6 +268,18 @@ export const CareerInterestAssessmentPage: React.FC = () => {
         </SectionCard>
       ) : (
         <>
+          {isProctorArmed && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-red-200 bg-red-50 px-4 py-2.5 text-xs text-red-900">
+              <span className="inline-flex items-center gap-2 font-semibold">
+                <ShieldAlert className="h-4 w-4 text-red-700 shrink-0" />
+                Exam Lock Active — Do not open a new tab, switch tabs, leave this window, or exit fullscreen.
+              </span>
+              <span className="font-semibold text-red-700">
+                Violation = Score 0 + Auto-Logout
+              </span>
+            </div>
+          )}
+
           {effectiveStage !== 'completed' && examAccess.activeEvent && (
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-200 bg-emerald-50/70 px-4 py-2.5 text-xs text-emerald-900">
               <span className="font-semibold">
@@ -287,8 +336,26 @@ export const CareerInterestAssessmentPage: React.FC = () => {
               ))}
             </div>
 
+            <div className="flex items-start gap-2.5 rounded-lg border border-red-200 bg-red-50/70 px-4 py-3 text-xs text-red-900 leading-relaxed">
+              <ShieldAlert className="h-4 w-4 text-red-700 shrink-0 mt-0.5" />
+              <div>
+                <p className="font-semibold">Strict Exam Proctoring Notice</p>
+                <p className="mt-0.5 text-red-800">
+                  Once you start, opening another tab, switching tabs, minimizing, or leaving this
+                  exam window will immediately finalize your Career Interest Assessment with a score
+                  of <strong>0</strong> and log out your account.
+                </p>
+              </div>
+            </div>
+
             <div className="flex items-center justify-end gap-3 pt-2 border-t border-neutral-100">
-              <Button size="sm" onClick={() => setStage('active')}>
+              <Button
+                size="sm"
+                onClick={() => {
+                  void requestExamFullscreen();
+                  setStage('active');
+                }}
+              >
                 {answeredCount > 0 ? 'Resume Assessment' : 'Start Career Interest Assessment'}
               </Button>
             </div>

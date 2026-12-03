@@ -20,6 +20,7 @@ import uncLogo from '@/assets/unc image.png';
 import { AuthLayout } from '@/layouts/AuthLayout/AuthLayout';
 import { getDashboardPathForRole, useAuth } from '@/context/AuthContext';
 import { useNotification } from '@/context/NotificationContext';
+import { consumeProctorViolationNotice } from '@/hooks/useExamProctorLock';
 
 const loginSchema = z.object({
   identifier: z
@@ -38,7 +39,7 @@ export const LoginPage: React.FC = () => {
   const navigate = useNavigate();
 
   const [showPassword, setShowPassword] = useState(false);
-  const [authError, setAuthError] = useState<string | null>(null);
+  const [authError, setAuthError] = useState<string | null>(() => consumeProctorViolationNotice());
   const [forgotOpen, setForgotOpen] = useState(false);
   const [forgotEmail, setForgotEmail] = useState('');
   const [forgotSubmitted, setForgotSubmitted] = useState(false);

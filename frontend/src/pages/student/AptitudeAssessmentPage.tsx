@@ -12,9 +12,18 @@ import {
   Lock,
   MapPin,
   Save,
+  ShieldAlert,
 } from 'lucide-react';
 import { APTITUDE_DOMAINS, APTITUDE_DOMAIN_META } from '@/data/strands';
 import { useCurrentStudent } from '@/hooks/useCurrentStudent';
+import {
+  disarmExamProctorForSubmission,
+  exitExamFullscreen,
+  requestExamFullscreen,
+  saveProctorViolationNotice,
+  useExamProctorLock,
+} from '@/hooks/useExamProctorLock';
+import { useAuth } from '@/context/AuthContext';
 import { useDemoData } from '@/context/DemoDataContext';
 import { useNotification } from '@/context/NotificationContext';
 import {
@@ -32,11 +41,13 @@ type ViewMode = 'intro' | 'taking' | 'review' | 'results';
 
 export const AptitudeAssessmentPage: React.FC = () => {
   const student = useCurrentStudent();
+  const { logout } = useAuth();
   const {
     aptitudeQuestions,
     schedules,
     saveAptitudeDraft,
     submitAptitudeAssessment,
+    terminateAptitudeWithZero,
   } = useDemoData();
   const { notify } = useNotification();
   const navigate = useNavigate();
@@ -70,11 +81,31 @@ export const AptitudeAssessmentPage: React.FC = () => {
     [schedules, student]
   );
 
-  if (!student) return null;
-
-  const isCompleted = student.aptitudeStatus === 'completed' || Boolean(student.aptitudeResult);
+  const isCompleted = Boolean(
+    student && (student.aptitudeStatus === 'completed' || Boolean(student.aptitudeResult))
+  );
   const effectiveMode: ViewMode = isCompleted ? 'results' : mode;
   const isLockedOut = !isCompleted && !examAccess.canTake;
+  const isProctorArmed =
+    Boolean(student) &&
+    !isLockedOut &&
+    !isCompleted &&
+    (effectiveMode === 'taking' || effectiveMode === 'review');
+
+  useExamProctorLock({
+    enabled: isProctorArmed,
+    onViolation: (reason) => {
+      if (!student) return;
+      terminateAptitudeWithZero(student.studentId, student.fullName, reason);
+      saveProctorViolationNotice(
+        `Aptitude Assessment terminated with a score of 0%. You were automatically logged out because a tab switch or window exit was detected (${reason}).`
+      );
+      logout();
+      navigate('/login', { replace: true });
+    },
+  });
+
+  if (!student) return null;
 
   const answeredCount = activeQuestions.filter((q) => Boolean(answers[q.id])).length;
   const unansweredCount = Math.max(0, activeQuestions.length - answeredCount);
@@ -108,7 +139,9 @@ export const AptitudeAssessmentPage: React.FC = () => {
       }
       return;
     }
+    disarmExamProctorForSubmission();
     setConfirmOpen(false);
+    exitExamFullscreen();
     submitAptitudeAssessment(student.studentId, answers, student.fullName);
     setMode('results');
     notify('Aptitude Assessment submitted', {
@@ -186,6 +219,18 @@ export const AptitudeAssessmentPage: React.FC = () => {
         </SectionCard>
       ) : (
         <>
+          {isProctorArmed && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-red-200 bg-red-50 px-4 py-2.5 text-xs text-red-900">
+              <span className="inline-flex items-center gap-2 font-semibold">
+                <ShieldAlert className="h-4 w-4 text-red-700 shrink-0" />
+                Exam Lock Active — Do not open a new tab, switch tabs, leave this window, or exit fullscreen.
+              </span>
+              <span className="font-semibold text-red-700">
+                Violation = Score 0% + Auto-Logout
+              </span>
+            </div>
+          )}
+
           {effectiveMode !== 'results' && examAccess.activeEvent && (
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-200 bg-emerald-50/70 px-4 py-2.5 text-xs text-emerald-900">
               <span className="font-semibold">
@@ -239,6 +284,18 @@ export const AptitudeAssessmentPage: React.FC = () => {
               })}
             </div>
 
+            <div className="mb-5 flex items-start gap-2.5 rounded-lg border border-red-200 bg-red-50/70 px-4 py-3 text-xs text-red-900 leading-relaxed">
+              <ShieldAlert className="h-4 w-4 text-red-700 shrink-0 mt-0.5" />
+              <div>
+                <p className="font-semibold">Strict Exam Proctoring Notice</p>
+                <p className="mt-0.5 text-red-800">
+                  Once you start, opening another tab, switching tabs, minimizing, or leaving this
+                  exam window will immediately finalize your Aptitude Assessment with a score of{' '}
+                  <strong>0%</strong> and log out your account.
+                </p>
+              </div>
+            </div>
+
             <div className="flex flex-wrap items-center justify-between gap-3 border-t border-neutral-100 pt-4">
               <div className="text-xs text-neutral-600">
                 {answeredCount > 0 ? (
@@ -248,7 +305,7 @@ export const AptitudeAssessmentPage: React.FC = () => {
                   </span>
                 ) : (
                   <span>
-                    Select one best answer for each question. You can review all answers before
+                    Select one best answer for each question. All items must be answered before
                     submitting.
                   </span>
                 )}
@@ -256,7 +313,10 @@ export const AptitudeAssessmentPage: React.FC = () => {
               <Button
                 size="sm"
                 endDecorator={<ArrowRight className="h-4 w-4" />}
-                onClick={() => setMode('taking')}
+                onClick={() => {
+                  void requestExamFullscreen();
+                  setMode('taking');
+                }}
               >
                 {answeredCount > 0 ? 'Resume Assessment' : 'Start Assessment'}
               </Button>

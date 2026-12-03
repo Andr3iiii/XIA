@@ -23,6 +23,7 @@ import {
   calculateAptitudeResult,
   calculateInterestResult,
 } from '@/utils/scoring/assessmentScoring';
+import { INTEREST_DOMAINS, INTEREST_DOMAIN_META } from '@/data/strands';
 import {
   generateMockRecommendation,
   isCounselorReviewed,
@@ -84,6 +85,11 @@ interface DemoDataContextValue {
     answers: Record<string, string>,
     actorName: string
   ) => void;
+  terminateAptitudeWithZero: (
+    studentId: string,
+    actorName: string,
+    reason: string
+  ) => void;
   saveInterestDraft: (
     studentId: string,
     responses: Record<string, number>,
@@ -93,6 +99,11 @@ interface DemoDataContextValue {
     studentId: string,
     responses: Record<string, number>,
     actorName: string
+  ) => void;
+  terminateInterestWithZero: (
+    studentId: string,
+    actorName: string,
+    reason: string
   ) => void;
   savePathwayPreferences: (
     studentId: string,
@@ -332,6 +343,52 @@ export const DemoDataProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     [aptitudeQuestions, logActivity]
   );
 
+  const terminateAptitudeWithZero = useCallback(
+    (studentId: string, actorName: string, reason: string) => {
+      const now = new Date().toISOString();
+      const zeroResult = calculateAptitudeResult(aptitudeQuestions, {}, now);
+
+      setStudents((prev) => {
+        const next = prev.map((s) => {
+          if (s.studentId !== studentId) return s;
+          const historyItem = {
+            id: `hist-apt-viol-${Date.now()}`,
+            studentId,
+            type: 'aptitude' as const,
+            title: 'Aptitude Assessment Terminated (Proctor Violation)',
+            completedAt: now,
+            summaryMetric: `0/${zeroResult.totalQuestions} (0% — Violation)`,
+            status: 'Completed' as const,
+          };
+          return {
+            ...s,
+            aptitudeStatus: 'completed' as const,
+            aptitudeResult: zeroResult,
+            draft: {
+              ...s.draft,
+              aptitudeAnswers: {},
+              aptitudeCurrentIndex: 0,
+              updatedAt: now,
+            },
+            history: [historyItem, ...s.history],
+          };
+        });
+        demoDataService.saveStudents(next);
+        return next;
+      });
+
+      logActivity({
+        activity: 'Exam terminated — score 0 (Proctor violation)',
+        category: 'assessment',
+        userName: actorName,
+        role: 'student',
+        details: `Aptitude Assessment auto-scored 0% and locked. Reason: ${reason}.`,
+        status: 'warning',
+      });
+    },
+    [aptitudeQuestions, logActivity]
+  );
+
   const saveInterestDraft = useCallback(
     (studentId: string, responses: Record<string, number>, currentPage: number) => {
       const now = new Date().toISOString();
@@ -417,6 +474,72 @@ export const DemoDataProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         role: 'student',
         details: `Completed Career Interest Questionnaire (Top domain: ${topDomain.label}).`,
         status: 'success',
+      });
+    },
+    [interestQuestions, logActivity]
+  );
+
+  const terminateInterestWithZero = useCallback(
+    (studentId: string, actorName: string, reason: string) => {
+      const now = new Date().toISOString();
+      const zeroDomains = INTEREST_DOMAINS.reduce(
+        (acc, domain) => {
+          acc[domain] = {
+            domain,
+            label: INTEREST_DOMAIN_META[domain].label,
+            averageLikert: 0,
+            normalizedScore: 0,
+            itemCount: interestQuestions.filter(
+              (q) => q.status === 'active' && q.domain === domain
+            ).length,
+          };
+          return acc;
+        },
+        {} as ReturnType<typeof calculateInterestResult>['domainScores']
+      );
+
+      const zeroResult = {
+        completedAt: now,
+        responses: {},
+        domainScores: zeroDomains,
+      };
+
+      setStudents((prev) => {
+        const next = prev.map((s) => {
+          if (s.studentId !== studentId) return s;
+          const historyItem = {
+            id: `hist-int-viol-${Date.now()}`,
+            studentId,
+            type: 'interest' as const,
+            title: 'Career Interest Assessment Terminated (Proctor Violation)',
+            completedAt: now,
+            summaryMetric: '0/100 (Violation)',
+            status: 'Completed' as const,
+          };
+          return {
+            ...s,
+            interestStatus: 'completed' as const,
+            interestResult: zeroResult,
+            draft: {
+              ...s.draft,
+              interestResponses: {},
+              interestCurrentPage: 0,
+              updatedAt: now,
+            },
+            history: [historyItem, ...s.history],
+          };
+        });
+        demoDataService.saveStudents(next);
+        return next;
+      });
+
+      logActivity({
+        activity: 'Exam terminated — score 0 (Proctor violation)',
+        category: 'assessment',
+        userName: actorName,
+        role: 'student',
+        details: `Career Interest Assessment auto-scored 0 and locked. Reason: ${reason}.`,
+        status: 'warning',
       });
     },
     [interestQuestions, logActivity]
@@ -1521,8 +1644,10 @@ function buildNewStudentRecord(
         updateStudentPersonalInfo,
         saveAptitudeDraft,
         submitAptitudeAssessment,
+        terminateAptitudeWithZero,
         saveInterestDraft,
         submitInterestAssessment,
+        terminateInterestWithZero,
         savePathwayPreferences,
         addCounselorNote,
         updateConsultationStatus,
