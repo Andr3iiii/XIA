@@ -18,6 +18,11 @@ class Settings(BaseSettings):
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60
     REFRESH_TOKEN_EXPIRE_DAYS: int = 7
 
+    DEFAULT_ADMIN_USERNAME: str = "admin"
+    DEFAULT_ADMIN_EMAIL: str = "admin@unc.edu.ph"
+    DEFAULT_ADMIN_PASSWORD: str = "admin123"
+    DEFAULT_ADMIN_FULL_NAME: str = "System Administrator"
+
     DATABASE_URL: str = "sqlite:///./strandpath_dev.db"
 
     @field_validator("DATABASE_URL", mode="before")

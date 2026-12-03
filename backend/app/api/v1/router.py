@@ -12,6 +12,7 @@ from app.api.v1.endpoints import (
     recommendations,
     reports,
     students,
+    workspace,
 )
 
 api_router = APIRouter()
@@ -26,3 +27,4 @@ api_router.include_router(reports.router)
 api_router.include_router(notifications.router)
 api_router.include_router(analytics.router)
 api_router.include_router(admin.router)
+api_router.include_router(workspace.router)

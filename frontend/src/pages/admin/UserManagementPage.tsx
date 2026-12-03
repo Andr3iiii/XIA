@@ -9,6 +9,7 @@ import { Plus, Search } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { useDemoData } from '@/context/DemoDataContext';
 import { useNotification } from '@/context/NotificationContext';
+import { ApiError } from '@/services/api/apiClient';
 import type { AccountStatus, DemoUser, UserRole } from '@/types';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { SectionCard } from '@/components/ui/SectionCard';
@@ -38,7 +39,12 @@ const EMPTY_FORM: UserFormState = {
 
 export const UserManagementPage: React.FC = () => {
   const { user: currentUser } = useAuth();
-  const { users, createDemoUser, updateDemoUser, toggleDemoUserStatus } = useDemoData();
+  const {
+    users,
+    createAccountAsync,
+    updateAccountAsync,
+    toggleAccountStatusAsync,
+  } = useDemoData();
   const { notify } = useNotification();
 
   const [search, setSearch] = useState('');
@@ -50,6 +56,7 @@ export const UserManagementPage: React.FC = () => {
   const [viewingUser, setViewingUser] = useState<DemoUser | null>(null);
   const [form, setForm] = useState<UserFormState>(EMPTY_FORM);
   const [formError, setFormError] = useState<string | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -84,7 +91,7 @@ export const UserManagementPage: React.FC = () => {
       fullName: target.fullName,
       username: target.username,
       email: target.email,
-      password: target.password,
+      password: '',
       role: target.role,
       titleOrSection: target.titleOrSection,
       status: target.status,
@@ -92,7 +99,7 @@ export const UserManagementPage: React.FC = () => {
     setFormOpen(true);
   };
 
-  const handleSubmitForm = (e: React.FormEvent) => {
+  const handleSubmitForm = async (e: React.FormEvent) => {
     e.preventDefault();
     setFormError(null);
 
@@ -100,8 +107,18 @@ export const UserManagementPage: React.FC = () => {
     const trimmedUsername = form.username.trim();
     const trimmedEmail = form.email.trim().toLowerCase();
 
-    if (!trimmedName || !trimmedEmail || !trimmedUsername || form.password.length < 4) {
-      setFormError('Complete all required fields (password must be at least 4 characters).');
+    if (!trimmedName || !trimmedEmail || !trimmedUsername) {
+      setFormError('Complete all required fields.');
+      return;
+    }
+
+    if (!editingUser && form.password.length < 4) {
+      setFormError('Password must be at least 4 characters.');
+      return;
+    }
+
+    if (editingUser && form.password.trim() && form.password.length < 4) {
+      setFormError('New password must be at least 4 characters.');
       return;
     }
 
@@ -124,23 +141,38 @@ export const UserManagementPage: React.FC = () => {
       email: trimmedEmail,
     };
 
-    if (editingUser) {
-      updateDemoUser(editingUser.id, payload, actor);
-      notify('Account updated', {
-        description: `Saved changes for ${payload.fullName}.`,
-        variant: 'success',
-      });
-    } else {
-      createDemoUser(payload, actor);
-      notify('Account created', {
-        description: `${payload.fullName} (${payload.role}) can now sign in and use their portal immediately.`,
-        variant: 'success',
-      });
+    setIsSaving(true);
+    try {
+      if (editingUser) {
+        await updateAccountAsync(
+          editingUser.id,
+          {
+            ...payload,
+            password: payload.password.trim() ? payload.password : undefined,
+          },
+          actor
+        );
+        notify('Account updated', {
+          description: `Saved changes for ${payload.fullName}.`,
+          variant: 'success',
+        });
+      } else {
+        await createAccountAsync(payload, actor);
+        notify('Account created', {
+          description: `${payload.fullName} (${payload.role}) can now sign in from any device.`,
+          variant: 'success',
+        });
+      }
+      setFormOpen(false);
+    } catch (err) {
+      const msg = err instanceof ApiError ? err.message : 'Unable to save account.';
+      setFormError(msg);
+    } finally {
+      setIsSaving(false);
     }
-    setFormOpen(false);
   };
 
-  const handleToggleStatus = (target: DemoUser) => {
+  const handleToggleStatus = async (target: DemoUser) => {
     if (target.id === currentUser?.id) {
       notify('Cannot deactivate active admin session', {
         description: 'You cannot deactivate the account currently signed in.',
@@ -148,11 +180,18 @@ export const UserManagementPage: React.FC = () => {
       });
       return;
     }
-    toggleDemoUserStatus(target.id, currentUser?.fullName ?? 'Master Admin');
-    notify(
-      target.status === 'active' ? 'Account deactivated' : 'Account activated',
-      { description: target.fullName, variant: 'info' }
-    );
+    try {
+      await toggleAccountStatusAsync(target.id, currentUser?.fullName ?? 'Master Admin');
+      notify(
+        target.status === 'active' ? 'Account deactivated' : 'Account activated',
+        { description: target.fullName, variant: 'info' }
+      );
+    } catch (err) {
+      notify('Failed to update status', {
+        description: err instanceof ApiError ? err.message : 'Server error.',
+        variant: 'warning',
+      });
+    }
   };
 
   return (
@@ -398,14 +437,14 @@ export const UserManagementPage: React.FC = () => {
                 </div>
                 <div>
                   <label className="block text-xs font-medium text-neutral-700 mb-1">
-                    Password *
+                    {editingUser ? 'New Password (Optional)' : 'Password *'}
                   </label>
                   <input
-                    required
-                    type="text"
+                    required={!editingUser}
+                    type="password"
                     value={form.password}
                     onChange={(e) => setForm((f) => ({ ...f, password: e.target.value }))}
-                    placeholder="Min. 4 characters"
+                    placeholder={editingUser ? 'Leave blank to keep current' : 'Min. 4 characters'}
                     className="w-full rounded-md border border-neutral-300 bg-white px-3 py-1.5 text-sm font-mono text-neutral-900 focus:border-red-700 focus:outline-none"
                   />
                 </div>
@@ -437,7 +476,7 @@ export const UserManagementPage: React.FC = () => {
             </form>
           </DialogContent>
           <DialogActions>
-            <Button type="submit" form="user-account-form" size="sm">
+            <Button type="submit" form="user-account-form" size="sm" loading={isSaving}>
               {editingUser ? 'Save Changes' : 'Create Account'}
             </Button>
             <Button variant="plain" color="neutral" size="sm" onClick={() => setFormOpen(false)}>

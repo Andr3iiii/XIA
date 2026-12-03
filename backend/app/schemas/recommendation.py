@@ -83,13 +83,16 @@ class AdminUserCreate(BaseModel):
     username: str = Field(..., min_length=3, max_length=80)
     email: str = Field(..., min_length=5, max_length=160)
     full_name: str = Field(..., min_length=2, max_length=160)
-    password: str = Field(..., min_length=6, max_length=128)
+    password: str = Field(..., min_length=4, max_length=128)
     role: Literal["student", "counselor", "admin"]
     section: Optional[str] = "Einstein"
 
 
 class AdminUserPatch(BaseModel):
     full_name: Optional[str] = None
+    username: Optional[str] = None
     email: Optional[str] = None
+    password: Optional[str] = Field(None, min_length=4, max_length=128)
     is_active: Optional[bool] = None
     role: Optional[Literal["student", "counselor", "admin"]] = None
+    section: Optional[str] = None

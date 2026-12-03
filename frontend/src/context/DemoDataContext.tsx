@@ -1,5 +1,14 @@
-import React, { createContext, useCallback, useContext, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { demoDataService } from '@/services/demo/demoDataService';
+import {
+  adminApi,
+  AUTH_CHANGED_EVENT,
+  getStoredAccessToken,
+  isBackendApiEnabled,
+  workspaceApi,
+} from '@/services/api/apiClient';
+import { INITIAL_INTEREST_QUESTIONS } from '@/data/interestQuestions';
+import { INITIAL_SYSTEM_SETTINGS } from '@/data/activityLogs';
 import type {
   ActivityLogEntry,
   AptitudeQuestion,
@@ -183,6 +192,20 @@ interface DemoDataContextValue {
     status?: ActivityLogEntry['status'];
   }) => void;
   resetDemoData: () => void;
+
+  // Live Backend PostgreSQL Sync & Argon2id User Account API
+  isSyncingFromServer: boolean;
+  refreshFromServer: () => Promise<void>;
+  createAccountAsync: (
+    userInput: Omit<DemoUser, 'id' | 'createdAt' | 'lastLoginAt' | 'avatarInitials'>,
+    actorName: string
+  ) => Promise<void>;
+  updateAccountAsync: (
+    userId: string,
+    patch: Partial<Omit<DemoUser, 'id'>>,
+    actorName: string
+  ) => Promise<void>;
+  toggleAccountStatusAsync: (userId: string, actorName: string) => Promise<void>;
 }
 
 const DemoDataContext = createContext<DemoDataContextValue | null>(null);
@@ -206,6 +229,52 @@ export const DemoDataProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const [schedules, setSchedules] = useState<ScheduleEvent[]>(initial.schedules);
   const [activityLogs, setActivityLogs] = useState<ActivityLogEntry[]>(initial.activityLogs);
   const [settings, setSettings] = useState<SystemSettings>(initial.settings);
+  const [isSyncingFromServer, setIsSyncingFromServer] = useState(false);
+
+  const refreshFromServer = useCallback(async () => {
+    if (!isBackendApiEnabled()) return;
+    const token = getStoredAccessToken();
+    if (!token) {
+      setUsers([]);
+      setStudents([]);
+      setSchedules([]);
+      setActivityLogs([]);
+      return;
+    }
+    setIsSyncingFromServer(true);
+    try {
+      const state = await workspaceApi.getState();
+      setUsers(Array.isArray(state.users) ? state.users : []);
+      setStudents(Array.isArray(state.students) ? state.students : []);
+      setAptitudeQuestions(
+        Array.isArray(state.aptitudeQuestions) ? state.aptitudeQuestions : []
+      );
+      setInterestQuestions(
+        Array.isArray(state.interestQuestions) && state.interestQuestions.length > 0
+          ? state.interestQuestions
+          : INITIAL_INTEREST_QUESTIONS
+      );
+      setSchedules(Array.isArray(state.schedules) ? state.schedules : []);
+      setActivityLogs(Array.isArray(state.activityLogs) ? state.activityLogs : []);
+      setSettings(state.settings ?? INITIAL_SYSTEM_SETTINGS);
+    } catch (err) {
+      console.error('[WorkspaceSync] Failed to load server state:', err);
+    } finally {
+      setIsSyncingFromServer(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!isBackendApiEnabled()) return;
+    void refreshFromServer();
+    const handleAuthChange = () => {
+      void refreshFromServer();
+    };
+    window.addEventListener(AUTH_CHANGED_EVENT, handleAuthChange);
+    return () => {
+      window.removeEventListener(AUTH_CHANGED_EVENT, handleAuthChange);
+    };
+  }, [refreshFromServer]);
 
   const logActivity = useCallback(
     (entry: {
@@ -1628,7 +1697,74 @@ function buildNewStudentRecord(
     setSchedules(fresh.schedules);
     setActivityLogs(fresh.activityLogs);
     setSettings(fresh.settings);
-  }, []);
+    if (isBackendApiEnabled()) {
+      window.setTimeout(() => {
+        void refreshFromServer();
+      }, 300);
+    }
+  }, [refreshFromServer]);
+
+  const createAccountAsync = useCallback(
+    async (
+      userInput: Omit<DemoUser, 'id' | 'createdAt' | 'lastLoginAt' | 'avatarInitials'>,
+      actorName: string
+    ) => {
+      if (isBackendApiEnabled()) {
+        await adminApi.createUser({
+          username: userInput.username.trim().toLowerCase(),
+          email: userInput.email.trim().toLowerCase(),
+          full_name: userInput.fullName.trim(),
+          password: userInput.password,
+          role: userInput.role,
+          section:
+            userInput.role === 'student'
+              ? extractSectionName(userInput.titleOrSection)
+              : undefined,
+        });
+        await refreshFromServer();
+        return;
+      }
+      createDemoUser(userInput, actorName);
+    },
+    [createDemoUser, refreshFromServer]
+  );
+
+  const updateAccountAsync = useCallback(
+    async (userId: string, patch: Partial<Omit<DemoUser, 'id'>>, actorName: string) => {
+      if (isBackendApiEnabled()) {
+        await adminApi.updateUser(userId, {
+          full_name: patch.fullName?.trim(),
+          username: patch.username?.trim().toLowerCase(),
+          email: patch.email?.trim().toLowerCase(),
+          password: patch.password && patch.password.trim() ? patch.password : undefined,
+          role: patch.role,
+          is_active: patch.status ? patch.status === 'active' : undefined,
+          section:
+            patch.role === 'student' && patch.titleOrSection
+              ? extractSectionName(patch.titleOrSection)
+              : undefined,
+        });
+        await refreshFromServer();
+        return;
+      }
+      updateDemoUser(userId, patch, actorName);
+    },
+    [refreshFromServer, updateDemoUser]
+  );
+
+  const toggleAccountStatusAsync = useCallback(
+    async (userId: string, actorName: string) => {
+      if (isBackendApiEnabled()) {
+        const target = users.find((u) => u.id === userId);
+        if (!target) return;
+        await adminApi.updateUser(userId, { is_active: target.status !== 'active' });
+        await refreshFromServer();
+        return;
+      }
+      toggleDemoUserStatus(userId, actorName);
+    },
+    [refreshFromServer, toggleDemoUserStatus, users]
+  );
 
   return (
     <DemoDataContext.Provider
@@ -1672,6 +1808,11 @@ function buildNewStudentRecord(
         updateSettings,
         logActivity,
         resetDemoData,
+        isSyncingFromServer,
+        refreshFromServer,
+        createAccountAsync,
+        updateAccountAsync,
+        toggleAccountStatusAsync,
       }}
     >
       {children}

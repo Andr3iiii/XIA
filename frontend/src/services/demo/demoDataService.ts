@@ -2,6 +2,11 @@ import { INITIAL_SYSTEM_SETTINGS } from '@/data/activityLogs';
 import { INITIAL_DEMO_USERS } from '@/data/demoUsers';
 import { INITIAL_INTEREST_QUESTIONS } from '@/data/interestQuestions';
 import { INITIAL_STUDENTS } from '@/data/students';
+import {
+  getStoredAccessToken,
+  isBackendApiEnabled,
+  workspaceApi,
+} from '@/services/api/apiClient';
 import type {
   ActivityLogEntry,
   AptitudeQuestion,
@@ -34,10 +39,6 @@ const KEYS = {
   DEMO_PURGED_V3: 'demo_accounts_purged_v3',
 } as const;
 
-/**
- * Single default Master Administrator (Developer) bootstrap account.
- * Responsible for creating all Student, Guidance Counselor, and Admin accounts.
- */
 export const DEFAULT_MASTER_ADMIN: DemoUser = {
   id: 'usr-master-admin',
   username: 'admin',
@@ -70,8 +71,37 @@ function ensureMasterAdminExists(users: DemoUser[]): DemoUser[] {
   return hasAdmin ? users : [DEFAULT_MASTER_ADMIN, ...users];
 }
 
+function syncRemoteBucket(
+  bucket:
+    | 'students'
+    | 'aptitude_questions'
+    | 'interest_questions'
+    | 'schedules'
+    | 'activity_logs'
+    | 'settings',
+  payload: unknown
+): void {
+  if (!isBackendApiEnabled() || !getStoredAccessToken()) return;
+  void workspaceApi.syncBucket(bucket, payload).catch((err) => {
+    console.error(`[WorkspaceSync] Failed to sync ${bucket}:`, err);
+  });
+}
+
 export const demoDataService = {
   loadInitialSnapshot(): DemoStoreSnapshot {
+    // When connected to live FastAPI + PostgreSQL, start clean in memory and hydrate via JWT API
+    if (isBackendApiEnabled()) {
+      return {
+        users: [],
+        students: [],
+        aptitudeQuestions: [],
+        interestQuestions: INITIAL_INTEREST_QUESTIONS,
+        schedules: [],
+        activityLogs: [],
+        settings: INITIAL_SYSTEM_SETTINGS,
+      };
+    }
+
     const isDemoPurged = storageService.get<boolean>(KEYS.DEMO_PURGED_V3, false);
 
     let storedUsers = storageService.get<DemoUser[]>(KEYS.USERS, [DEFAULT_MASTER_ADMIN]);
@@ -139,34 +169,74 @@ export const demoDataService = {
   },
 
   saveUsers(users: DemoUser[]): void {
+    if (isBackendApiEnabled()) return;
     storageService.set(KEYS.USERS, users);
   },
 
   saveStudents(students: StudentRecord[]): void {
+    if (isBackendApiEnabled()) {
+      syncRemoteBucket('students', students);
+      return;
+    }
     storageService.set(KEYS.STUDENTS, students);
   },
 
   saveAptitudeQuestions(questions: AptitudeQuestion[]): void {
+    if (isBackendApiEnabled()) {
+      syncRemoteBucket('aptitude_questions', questions);
+      return;
+    }
     storageService.set(KEYS.APTITUDE_QUESTIONS, questions);
   },
 
   saveInterestQuestions(questions: InterestQuestion[]): void {
+    if (isBackendApiEnabled()) {
+      syncRemoteBucket('interest_questions', questions);
+      return;
+    }
     storageService.set(KEYS.INTEREST_QUESTIONS, questions);
   },
 
   saveSchedules(schedules: ScheduleEvent[]): void {
+    if (isBackendApiEnabled()) {
+      syncRemoteBucket('schedules', schedules);
+      return;
+    }
     storageService.set(KEYS.SCHEDULES, schedules);
   },
 
   saveActivityLogs(logs: ActivityLogEntry[]): void {
+    if (isBackendApiEnabled()) {
+      syncRemoteBucket('activity_logs', logs);
+      return;
+    }
     storageService.set(KEYS.ACTIVITY_LOGS, logs);
   },
 
   saveSettings(settings: SystemSettings): void {
+    if (isBackendApiEnabled()) {
+      syncRemoteBucket('settings', settings);
+      return;
+    }
     storageService.set(KEYS.SETTINGS, settings);
   },
 
   resetAll(): DemoStoreSnapshot {
+    if (isBackendApiEnabled() && getStoredAccessToken()) {
+      void workspaceApi.reset().catch((err) => {
+        console.error('[WorkspaceSync] Failed to reset backend workspace:', err);
+      });
+      return {
+        users: [],
+        students: [],
+        aptitudeQuestions: [],
+        interestQuestions: INITIAL_INTEREST_QUESTIONS,
+        schedules: [],
+        activityLogs: [],
+        settings: INITIAL_SYSTEM_SETTINGS,
+      };
+    }
+
     storageService.clearAllDemoState();
     const wipedSnapshot: DemoStoreSnapshot = {
       users: [DEFAULT_MASTER_ADMIN],
