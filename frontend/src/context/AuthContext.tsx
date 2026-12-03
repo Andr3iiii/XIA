@@ -1,5 +1,6 @@
 import React, { createContext, useCallback, useContext, useState } from 'react';
 import type { AuthenticatedUser, AuthSession, LoginCredentials, UserRole } from '@/types';
+import { demoDataService } from '@/services/demo/demoDataService';
 import { useDemoData } from './DemoDataContext';
 
 const SESSION_KEY = 'strandpath_xai_session';
@@ -62,7 +63,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       await new Promise((resolve) => window.setTimeout(resolve, 350));
 
       const normalizedId = credentials.identifier.trim().toLowerCase();
-      const matched = users.find(
+      const persistedUsers = demoDataService.loadInitialSnapshot().users;
+      const mergedUsersMap = new Map<string, (typeof users)[number]>();
+      for (const u of persistedUsers) mergedUsersMap.set(u.id, u);
+      for (const u of users) mergedUsersMap.set(u.id, u);
+      const latestUsers = Array.from(mergedUsersMap.values());
+
+      const matched = latestUsers.find(
         (u) =>
           (u.email.toLowerCase() === normalizedId ||
             u.username.toLowerCase() === normalizedId) &&
@@ -73,7 +80,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setIsAuthenticating(false);
         return {
           success: false,
-          error: 'Invalid username/email or password. Verify your demo credentials and try again.',
+          error: 'Invalid username/email or password. Please verify your credentials or create a new account.',
         };
       }
 
@@ -81,7 +88,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setIsAuthenticating(false);
         return {
           success: false,
-          error: 'This demo account is currently deactivated. Contact the Master Administrator.',
+          error: 'This account is currently deactivated. Contact the Master Administrator.',
         };
       }
 

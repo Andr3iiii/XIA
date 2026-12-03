@@ -14,6 +14,8 @@ import type {
   ScheduleTargetMode,
   StudentNotification,
   StudentRecord,
+  SubjectCode,
+  SubjectGrade,
   SystemSettings,
   UserRole,
 } from '@/types';
@@ -889,26 +891,128 @@ export const DemoDataProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     });
   }, []);
 
+function extractSectionName(titleOrSection: string): string {
+  const cleaned = titleOrSection.trim();
+  if (!cleaned) return 'Einstein';
+  const dashParts = cleaned.split(/[-—–]/);
+  const tail = dashParts[dashParts.length - 1].replace(/^section\s+/i, '').trim();
+  return tail || 'Einstein';
+}
+
+function buildNewStudentRecord(
+  user: DemoUser,
+  studentId: string,
+  schoolName: string,
+  academicYear: string
+): StudentRecord {
+  const now = new Date().toISOString();
+  const section = extractSectionName(user.titleOrSection);
+  const subjects: { code: SubjectCode; name: string; teacher: string }[] = [
+    { code: 'math', name: 'Mathematics 10', teacher: 'Grade 10 Math Faculty' },
+    { code: 'science', name: 'Science 10', teacher: 'Grade 10 Science Faculty' },
+    { code: 'english', name: 'English 10', teacher: 'Grade 10 English Faculty' },
+    { code: 'ict', name: 'ICT & Computer Systems', teacher: 'Grade 10 ICT Faculty' },
+    { code: 'filipino', name: 'Filipino 10', teacher: 'Grade 10 Filipino Faculty' },
+    { code: 'social_studies', name: 'Araling Panlipunan (Social Studies)', teacher: 'Grade 10 AP Faculty' },
+    { code: 'tle_business', name: 'TLE — Entrepreneurship & Applied Skills', teacher: 'Grade 10 TLE Faculty' },
+  ];
+
+  const academics: SubjectGrade[] = subjects.map((sub) => ({
+    id: `${studentId}-${sub.code}`,
+    subjectCode: sub.code,
+    subjectName: sub.name,
+    academicYear,
+    gradingPeriod: 'SY Final (Q1–Q4)',
+    q1: 85,
+    q2: 85,
+    q3: 85,
+    q4: 85,
+    finalGrade: 85,
+    teacher: sub.teacher,
+    remarks: 'Passed',
+  }));
+
+  return {
+    id: studentId,
+    studentId,
+    userId: user.id,
+    assignedCounselorId: 'unassigned',
+    fullName: user.fullName,
+    email: user.email,
+    contactNumber: '',
+    avatarInitials: user.avatarInitials,
+    gradeLevel: 'Grade 10',
+    section,
+    academicYear,
+    school: schoolName,
+    adviser: 'Assigned Class Adviser',
+    guardianName: `Parent / Guardian of ${user.fullName.split(' ')[0]}`,
+    guardianContact: '',
+    bio: '',
+    academics,
+    aptitudeStatus: 'not_started',
+    interestStatus: 'not_started',
+    pathwayStatus: 'not_started',
+    aptitudeResult: null,
+    interestResult: null,
+    pathwayPreference: null,
+    draft: {
+      aptitudeAnswers: {},
+      aptitudeCurrentIndex: 0,
+      interestResponses: {},
+      interestCurrentPage: 0,
+      updatedAt: now,
+    },
+    consultationStatus: 'pending',
+    counselorNotes: [],
+    history: [],
+    notifications: [],
+  };
+}
+
   const createDemoUser = useCallback(
     (
       userInput: Omit<DemoUser, 'id' | 'createdAt' | 'lastLoginAt' | 'avatarInitials'>,
       actorName: string
     ): DemoUser => {
       const now = new Date().toISOString();
+      const uniqueSuffix = String(Date.now()).slice(-4);
+      const generatedStudentId =
+        userInput.role === 'student'
+          ? userInput.studentId?.trim() || `G10-2026-${uniqueSuffix}`
+          : undefined;
+
       const created: DemoUser = {
         ...userInput,
         id: `usr-${Date.now()}`,
+        studentId: generatedStudentId,
         avatarInitials: makeInitials(userInput.fullName),
         createdAt: now,
         lastLoginAt: 'Never',
       };
+
       setUsers((prev) => {
         const next = [created, ...prev];
         demoDataService.saveUsers(next);
         return next;
       });
+
+      if (created.role === 'student' && generatedStudentId) {
+        const newStudent = buildNewStudentRecord(
+          created,
+          generatedStudentId,
+          settings.schoolName,
+          settings.academicYear
+        );
+        setStudents((prev) => {
+          const next = [newStudent, ...prev];
+          demoDataService.saveStudents(next);
+          return next;
+        });
+      }
+
       logActivity({
-        activity: 'Admin created demo account',
+        activity: 'Account created',
         category: 'admin',
         userName: actorName,
         role: 'admin',
@@ -917,34 +1021,78 @@ export const DemoDataProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       });
       return created;
     },
-    [logActivity]
+    [logActivity, settings.academicYear, settings.schoolName]
   );
 
   const updateDemoUser = useCallback(
     (userId: string, patch: Partial<Omit<DemoUser, 'id'>>, actorName: string) => {
+      let updatedUserRecord: DemoUser | null = null;
+
       setUsers((prev) => {
         const next = prev.map((u) => {
           if (u.id !== userId) return u;
           const updatedName = patch.fullName ?? u.fullName;
-          return {
+          const nextRole = patch.role ?? u.role;
+          const ensuredStudentId =
+            nextRole === 'student'
+              ? u.studentId || patch.studentId || `G10-2026-${String(Date.now()).slice(-4)}`
+              : u.studentId;
+          updatedUserRecord = {
             ...u,
             ...patch,
+            studentId: ensuredStudentId,
             avatarInitials: makeInitials(updatedName),
           };
+          return updatedUserRecord;
         });
         demoDataService.saveUsers(next);
         return next;
       });
+
+      if (updatedUserRecord) {
+        const synced = updatedUserRecord as DemoUser;
+        if (synced.role === 'student' && synced.studentId) {
+          setStudents((prev) => {
+            const exists = prev.some(
+              (s) => s.userId === userId || s.studentId === synced.studentId
+            );
+            const next = exists
+              ? prev.map((s) =>
+                  s.userId === userId || s.studentId === synced.studentId
+                    ? {
+                        ...s,
+                        fullName: synced.fullName,
+                        email: synced.email,
+                        avatarInitials: synced.avatarInitials,
+                        section: extractSectionName(synced.titleOrSection),
+                      }
+                    : s
+                )
+              : [
+                  buildNewStudentRecord(
+                    synced,
+                    synced.studentId!,
+                    settings.schoolName,
+                    settings.academicYear
+                  ),
+                  ...prev,
+                ];
+            demoDataService.saveStudents(next);
+            return next;
+          });
+        }
+      }
+
       logActivity({
-        activity: 'Admin updated user account',
+        activity: 'Updated user account',
         category: 'admin',
         userName: actorName,
         role: 'admin',
-        details: `Updated demo account metadata (${userId}).`,
+        details: `Updated account metadata (${userId}).`,
         status: 'info',
       });
     },
-    [logActivity]
+    [logActivity, settings.academicYear, settings.schoolName]
   );
 
   const toggleDemoUserStatus = useCallback(

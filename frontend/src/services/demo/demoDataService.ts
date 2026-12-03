@@ -1,5 +1,4 @@
-import { INITIAL_ACTIVITY_LOGS, INITIAL_SYSTEM_SETTINGS } from '@/data/activityLogs';
-import { INITIAL_APTITUDE_QUESTIONS } from '@/data/aptitudeQuestions';
+import { INITIAL_SYSTEM_SETTINGS } from '@/data/activityLogs';
 import { INITIAL_DEMO_USERS } from '@/data/demoUsers';
 import { INITIAL_INTEREST_QUESTIONS } from '@/data/interestQuestions';
 import { INITIAL_STUDENTS } from '@/data/students';
@@ -32,115 +31,106 @@ const KEYS = {
   SCHEDULES: 'schedules',
   ACTIVITY_LOGS: 'activity_logs',
   SETTINGS: 'settings',
-  DATA_WIPED: 'data_wiped',
+  DEMO_PURGED_V3: 'demo_accounts_purged_v3',
 } as const;
 
-function stripAllStudentAssessmentData(students: StudentRecord[]): StudentRecord[] {
-  const now = new Date().toISOString();
-  return students.map((student) => ({
-    ...student,
-    aptitudeStatus: 'not_started',
-    interestStatus: 'not_started',
-    pathwayStatus: 'not_started',
-    aptitudeResult: null,
-    interestResult: null,
-    pathwayPreference: null,
-    draft: {
-      aptitudeAnswers: {},
-      aptitudeCurrentIndex: 0,
-      interestResponses: {},
-      interestCurrentPage: 0,
-      updatedAt: now,
-    },
-    consultationStatus: 'pending',
-    counselorNotes: [],
-    history: [],
-    notifications: [],
-  }));
+/**
+ * Single default Master Administrator (Developer) bootstrap account.
+ * Responsible for creating all Student, Guidance Counselor, and Admin accounts.
+ */
+export const DEFAULT_MASTER_ADMIN: DemoUser = {
+  id: 'usr-master-admin',
+  username: 'admin',
+  email: 'admin@unc.edu.ph',
+  password: 'admin123',
+  fullName: 'System Administrator',
+  role: 'admin',
+  status: 'active',
+  avatarInitials: 'SA',
+  titleOrSection: 'Master Administrator',
+  createdAt: '2026-01-01T00:00:00.000Z',
+  lastLoginAt: 'Never',
+};
+
+const LEGACY_DEMO_USER_IDS = new Set(INITIAL_DEMO_USERS.map((u) => u.id));
+const LEGACY_DEMO_STUDENT_IDS = new Set(INITIAL_STUDENTS.map((s) => s.studentId));
+const LEGACY_DUMMY_Q_IDS = new Set([
+  'apt-num-01', 'apt-num-02', 'apt-num-03',
+  'apt-log-01', 'apt-log-02', 'apt-log-03',
+  'apt-ver-01', 'apt-ver-02', 'apt-ver-03',
+  'apt-ana-01', 'apt-ana-02', 'apt-ana-03',
+  'apt-sci-01', 'apt-sci-02', 'apt-sci-03',
+  'apt-tec-01', 'apt-tec-02', 'apt-tec-03',
+]);
+
+function ensureMasterAdminExists(users: DemoUser[]): DemoUser[] {
+  const hasAdmin = users.some(
+    (u) => u.id === DEFAULT_MASTER_ADMIN.id || u.role === 'admin'
+  );
+  return hasAdmin ? users : [DEFAULT_MASTER_ADMIN, ...users];
 }
 
 export const demoDataService = {
   loadInitialSnapshot(): DemoStoreSnapshot {
-    const isDataWiped = storageService.get<boolean>(KEYS.DATA_WIPED, false);
-    const storedUsers = storageService.get<DemoUser[]>(KEYS.USERS, INITIAL_DEMO_USERS);
-    // Ensure bot accounts exist & upgrade legacy "Bot X —" labels to realistic student names
-    const existingUserIds = new Set(storedUsers.map((u) => u.id));
-    const missingSeedUsers = INITIAL_DEMO_USERS.filter((u) => !existingUserIds.has(u.id));
-    const hydratedUsers = [...storedUsers, ...missingSeedUsers].map((u) => {
-      if (u.id.startsWith('usr-bot-') && u.fullName.startsWith('Bot ')) {
-        const seedUser = INITIAL_DEMO_USERS.find((su) => su.id === u.id);
-        if (seedUser) return { ...u, fullName: seedUser.fullName, avatarInitials: seedUser.avatarInitials, titleOrSection: seedUser.titleOrSection };
-      }
-      return u;
-    });
+    const isDemoPurged = storageService.get<boolean>(KEYS.DEMO_PURGED_V3, false);
 
-    const fallbackStudents = isDataWiped
-      ? stripAllStudentAssessmentData(INITIAL_STUDENTS)
-      : INITIAL_STUDENTS;
+    let storedUsers = storageService.get<DemoUser[]>(KEYS.USERS, [DEFAULT_MASTER_ADMIN]);
+    let storedStudents = storageService.get<StudentRecord[]>(KEYS.STUDENTS, []);
+    let storedSchedules = storageService.get<ScheduleEvent[]>(KEYS.SCHEDULES, []);
+    let storedLogs = storageService.get<ActivityLogEntry[]>(KEYS.ACTIVITY_LOGS, []);
 
-    const storedStudents = storageService.get<StudentRecord[]>(
-      KEYS.STUDENTS,
-      fallbackStudents
-    );
-    const existingStudentIds = new Set(storedStudents.map((s) => s.studentId));
-    const missingSeedStudents = fallbackStudents.filter(
-      (s) => !existingStudentIds.has(s.studentId)
-    );
+    if (!isDemoPurged) {
+      storedUsers = ensureMasterAdminExists(
+        storedUsers.filter((u) => !LEGACY_DEMO_USER_IDS.has(u.id))
+      );
+      storedStudents = storedStudents.filter(
+        (s) => !LEGACY_DEMO_STUDENT_IDS.has(s.studentId)
+      );
+      storedSchedules = [];
+      storedLogs = [];
 
-    // Ensure legacy localStorage records hydrate notifications (but NEVER re-inject exam/interest data after a wipe)
-    const hydratedStudents = [...storedStudents, ...missingSeedStudents].map((stu) => {
-      const seedMatch = fallbackStudents.find((s) => s.studentId === stu.studentId);
-      let next = stu;
+      storageService.set(KEYS.USERS, storedUsers);
+      storageService.set(KEYS.STUDENTS, storedStudents);
+      storageService.set(KEYS.SCHEDULES, storedSchedules);
+      storageService.set(KEYS.ACTIVITY_LOGS, storedLogs);
+      storageService.set(KEYS.DEMO_PURGED_V3, true);
 
-      if (!Array.isArray(next.notifications)) {
-        next = { ...next, notifications: isDataWiped ? [] : (seedMatch?.notifications ?? []) };
-      }
-
-      if (!isDataWiped && next.studentId.startsWith('G10-2026-B') && seedMatch) {
-        if (next.fullName.startsWith('Bot ') || !next.interestResult || !next.pathwayPreference) {
-          next = {
-            ...next,
-            fullName: seedMatch.fullName,
-            avatarInitials: seedMatch.avatarInitials,
-            guardianName: seedMatch.guardianName,
-            bio: seedMatch.bio,
-            interestStatus: next.interestResult ? next.interestStatus : seedMatch.interestStatus,
-            interestResult: next.interestResult ?? seedMatch.interestResult,
-            pathwayStatus: next.pathwayPreference ? next.pathwayStatus : seedMatch.pathwayStatus,
-            pathwayPreference: next.pathwayPreference ?? seedMatch.pathwayPreference,
-            history: next.history.length > 0 ? next.history : seedMatch.history,
-          };
+      try {
+        const rawSession =
+          localStorage.getItem('strandpath_xai_session') ||
+          sessionStorage.getItem('strandpath_xai_session');
+        if (rawSession) {
+          const parsed = JSON.parse(rawSession) as { user?: { id?: string } };
+          if (parsed?.user?.id && LEGACY_DEMO_USER_IDS.has(parsed.user.id)) {
+            localStorage.removeItem('strandpath_xai_session');
+            sessionStorage.removeItem('strandpath_xai_session');
+          }
         }
+      } catch {
+        // Ignore malformed storage
       }
+    } else {
+      storedUsers = ensureMasterAdminExists(storedUsers);
+    }
 
-      return next;
-    });
+    const hydratedStudents = storedStudents.map((stu) =>
+      Array.isArray(stu.notifications) ? stu : { ...stu, notifications: [] }
+    );
 
-    const LEGACY_DUMMY_Q_IDS = new Set([
-      'apt-num-01', 'apt-num-02', 'apt-num-03',
-      'apt-log-01', 'apt-log-02', 'apt-log-03',
-      'apt-ver-01', 'apt-ver-02', 'apt-ver-03',
-      'apt-ana-01', 'apt-ana-02', 'apt-ana-03',
-      'apt-sci-01', 'apt-sci-02', 'apt-sci-03',
-      'apt-tec-01', 'apt-tec-02', 'apt-tec-03',
-    ]);
     const storedAptitudeQuestions = storageService
-      .get<AptitudeQuestion[]>(KEYS.APTITUDE_QUESTIONS, INITIAL_APTITUDE_QUESTIONS)
+      .get<AptitudeQuestion[]>(KEYS.APTITUDE_QUESTIONS, [])
       .filter((q) => !LEGACY_DUMMY_Q_IDS.has(q.id));
 
     return {
-      users: hydratedUsers,
+      users: storedUsers,
       students: hydratedStudents,
       aptitudeQuestions: storedAptitudeQuestions,
       interestQuestions: storageService.get<InterestQuestion[]>(
         KEYS.INTEREST_QUESTIONS,
         INITIAL_INTEREST_QUESTIONS
       ),
-      schedules: storageService.get<ScheduleEvent[]>(KEYS.SCHEDULES, []),
-      activityLogs: storageService.get<ActivityLogEntry[]>(
-        KEYS.ACTIVITY_LOGS,
-        INITIAL_ACTIVITY_LOGS
-      ),
+      schedules: storedSchedules,
+      activityLogs: storedLogs,
       settings: storageService.get<SystemSettings>(
         KEYS.SETTINGS,
         INITIAL_SYSTEM_SETTINGS
@@ -178,10 +168,9 @@ export const demoDataService = {
 
   resetAll(): DemoStoreSnapshot {
     storageService.clearAllDemoState();
-    const wipedStudents = stripAllStudentAssessmentData(INITIAL_STUDENTS);
     const wipedSnapshot: DemoStoreSnapshot = {
-      users: INITIAL_DEMO_USERS,
-      students: wipedStudents,
+      users: [DEFAULT_MASTER_ADMIN],
+      students: [],
       aptitudeQuestions: [],
       interestQuestions: INITIAL_INTEREST_QUESTIONS,
       schedules: [],
@@ -189,8 +178,7 @@ export const demoDataService = {
       settings: INITIAL_SYSTEM_SETTINGS,
     };
 
-    // Persist the wiped slate + DATA_WIPED marker so page reloads never restore pre-filled exam scores
-    storageService.set(KEYS.DATA_WIPED, true);
+    storageService.set(KEYS.DEMO_PURGED_V3, true);
     storageService.set(KEYS.USERS, wipedSnapshot.users);
     storageService.set(KEYS.STUDENTS, wipedSnapshot.students);
     storageService.set(KEYS.APTITUDE_QUESTIONS, wipedSnapshot.aptitudeQuestions);
@@ -198,6 +186,13 @@ export const demoDataService = {
     storageService.set(KEYS.SCHEDULES, wipedSnapshot.schedules);
     storageService.set(KEYS.ACTIVITY_LOGS, wipedSnapshot.activityLogs);
     storageService.set(KEYS.SETTINGS, wipedSnapshot.settings);
+
+    try {
+      localStorage.removeItem('strandpath_xai_session');
+      sessionStorage.removeItem('strandpath_xai_session');
+    } catch {
+      // Ignore in non-browser test environments
+    }
 
     return wipedSnapshot;
   },

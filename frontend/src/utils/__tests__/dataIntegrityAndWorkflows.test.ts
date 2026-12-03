@@ -27,22 +27,15 @@ describe('Phase 1 Workflow Integrity & Cross-Portal Consistency', () => {
     expect(getDashboardPathForRole('admin')).toBe('/admin/dashboard');
   });
 
-  it('wipes all aptitude scores, interest results, counseling notes, notifications, logs, and aptitude bank on resetAll()', () => {
+  it('wipes all students, schedules, logs, and aptitude bank while keeping only the default Master Admin on resetAll()', () => {
     const wiped = demoDataService.resetAll();
+    expect(wiped.users).toHaveLength(1);
+    expect(wiped.users[0].role).toBe('admin');
+    expect(wiped.users[0].username).toBe('admin');
+    expect(wiped.students).toHaveLength(0);
+    expect(wiped.schedules).toHaveLength(0);
     expect(wiped.aptitudeQuestions).toHaveLength(0);
     expect(wiped.activityLogs).toHaveLength(0);
-    wiped.students.forEach((s) => {
-      expect(s.aptitudeStatus).toBe('not_started');
-      expect(s.aptitudeResult).toBeNull();
-      expect(s.interestStatus).toBe('not_started');
-      expect(s.interestResult).toBeNull();
-      expect(s.pathwayStatus).toBe('not_started');
-      expect(s.pathwayPreference).toBeNull();
-      expect(s.consultationStatus).toBe('pending');
-      expect(s.counselorNotes).toHaveLength(0);
-      expect(s.history).toHaveLength(0);
-      expect(s.notifications).toHaveLength(0);
-    });
   });
 
   it('links demo student accounts to matching records in the centralized student dataset', () => {

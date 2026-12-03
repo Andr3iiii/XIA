@@ -61,9 +61,11 @@ export const PortalShell: React.FC<PortalShellProps> = ({
 
   const currentStudent = useMemo(() => {
     if (!user || user.role !== 'student') return undefined;
-    return (
-      students.find((s) => s.studentId === user.studentId || s.userId === user.id) ??
-      students[0]
+    return students.find(
+      (s) =>
+        (user.studentId && s.studentId === user.studentId) ||
+        s.userId === user.id ||
+        s.email.toLowerCase() === user.email.toLowerCase()
     );
   }, [user, students]);
 
