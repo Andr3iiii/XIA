@@ -86,6 +86,38 @@ class AdminUserCreate(BaseModel):
     password: str = Field(..., min_length=4, max_length=128)
     role: Literal["student", "counselor", "admin"]
     section: Optional[str] = "Einstein"
+    student_number: Optional[str] = Field(None, max_length=40)
+    is_active: bool = True
+
+
+class AdminBulkUserItem(BaseModel):
+    full_name: str = Field(..., min_length=1, max_length=160)
+    email: str = Field(..., min_length=3, max_length=160)
+    username: Optional[str] = Field(None, max_length=80)
+    student_number: str = Field(..., min_length=1, max_length=40)
+    password: Optional[str] = Field(None, max_length=128)
+    role: Literal["student", "counselor", "admin"] = "student"
+    section: Optional[str] = "Einstein"
+    is_active: bool = True
+    row_number: Optional[int] = None
+
+
+class AdminBulkImportRequest(BaseModel):
+    users: List[AdminBulkUserItem] = Field(..., min_length=1, max_length=1000)
+
+
+class AdminBulkImportSkippedItem(BaseModel):
+    row_number: int
+    email: str
+    student_number: str
+    reason: str
+
+
+class AdminBulkImportResponse(BaseModel):
+    created_count: int
+    skipped_count: int
+    created_users: List[Dict[str, object]]
+    skipped: List[AdminBulkImportSkippedItem]
 
 
 class AdminUserPatch(BaseModel):

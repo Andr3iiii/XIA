@@ -200,6 +200,25 @@ interface DemoDataContextValue {
     userInput: Omit<DemoUser, 'id' | 'createdAt' | 'lastLoginAt' | 'avatarInitials'>,
     actorName: string
   ) => Promise<void>;
+  bulkImportAccountsAsync: (
+    rows: {
+      rowNumber: number;
+      fullName: string;
+      email: string;
+      username: string;
+      idNumber: string;
+      password: string;
+      role: UserRole;
+      section: string;
+      titleOrSection: string;
+      status: DemoUser['status'];
+    }[],
+    actorName: string
+  ) => Promise<{
+    createdCount: number;
+    skippedCount: number;
+    skipped: { rowNumber: number; email: string; studentNumber: string; reason: string }[];
+  }>;
   updateAccountAsync: (
     userId: string,
     patch: Partial<Omit<DemoUser, 'id'>>,
@@ -1726,6 +1745,11 @@ function buildNewStudentRecord(
             userInput.role === 'student'
               ? extractSectionName(userInput.titleOrSection)
               : undefined,
+          student_number:
+            userInput.role === 'student' && userInput.studentId?.trim()
+              ? userInput.studentId.trim()
+              : undefined,
+          is_active: userInput.status === 'active',
         });
         await refreshFromServer();
         return;
@@ -1733,6 +1757,149 @@ function buildNewStudentRecord(
       createDemoUser(userInput, actorName);
     },
     [createDemoUser, refreshFromServer]
+  );
+
+  const bulkImportAccountsAsync = useCallback(
+    async (
+      rows: {
+        rowNumber: number;
+        fullName: string;
+        email: string;
+        username: string;
+        idNumber: string;
+        password: string;
+        role: UserRole;
+        section: string;
+        titleOrSection: string;
+        status: DemoUser['status'];
+      }[],
+      actorName: string
+    ) => {
+      if (!rows.length) {
+        return { createdCount: 0, skippedCount: 0, skipped: [] };
+      }
+
+      if (isBackendApiEnabled()) {
+        const res = await adminApi.bulkImportUsers(
+          rows.map((r) => ({
+            row_number: r.rowNumber,
+            full_name: r.fullName.trim(),
+            email: r.email.trim().toLowerCase(),
+            username: r.username.trim().toLowerCase(),
+            student_number: r.idNumber.trim(),
+            password: r.password.trim(),
+            role: r.role,
+            section: r.role === 'student' ? r.section.trim() : undefined,
+            is_active: r.status === 'active',
+          }))
+        );
+        await refreshFromServer();
+        return {
+          createdCount: res.created_count,
+          skippedCount: res.skipped_count,
+          skipped: res.skipped.map((s) => ({
+            rowNumber: s.row_number,
+            email: s.email,
+            studentNumber: s.student_number,
+            reason: s.reason,
+          })),
+        };
+      }
+
+      // Local fallback mode when backend API URL is not configured
+      const existingEmails = new Set(users.map((u) => u.email.trim().toLowerCase()));
+      const existingUsernames = new Set(users.map((u) => u.username.trim().toLowerCase()));
+      const existingStudentIds = new Set(
+        users.map((u) => (u.studentId ?? '').trim().toLowerCase()).filter(Boolean)
+      );
+
+      const now = new Date().toISOString();
+      const createdUsers: DemoUser[] = [];
+      const createdStudents: StudentRecord[] = [];
+      const skipped: { rowNumber: number; email: string; studentNumber: string; reason: string }[] =
+        [];
+
+      rows.forEach((row, index) => {
+        const email = row.email.trim().toLowerCase();
+        const username = row.username.trim().toLowerCase() || email;
+        const idNumber = row.idNumber.trim();
+
+        if (existingEmails.has(email) || existingUsernames.has(username)) {
+          skipped.push({
+            rowNumber: row.rowNumber,
+            email,
+            studentNumber: idNumber,
+            reason: 'Email or username already exists.',
+          });
+          return;
+        }
+        if (row.role === 'student' && existingStudentIds.has(idNumber.toLowerCase())) {
+          skipped.push({
+            rowNumber: row.rowNumber,
+            email,
+            studentNumber: idNumber,
+            reason: 'Student ID number already exists.',
+          });
+          return;
+        }
+
+        const created: DemoUser = {
+          id: `usr-${Date.now()}-${index}`,
+          username,
+          email,
+          password: row.password.trim() || idNumber,
+          fullName: row.fullName.trim(),
+          role: row.role,
+          status: row.status,
+          avatarInitials: makeInitials(row.fullName),
+          titleOrSection: row.titleOrSection,
+          studentId: row.role === 'student' ? idNumber : undefined,
+          createdAt: now,
+          lastLoginAt: 'Never',
+        };
+        createdUsers.push(created);
+        existingEmails.add(email);
+        existingUsernames.add(username);
+
+        if (created.role === 'student') {
+          existingStudentIds.add(idNumber.toLowerCase());
+          createdStudents.push(
+            buildNewStudentRecord(created, idNumber, settings.schoolName, settings.academicYear)
+          );
+        }
+      });
+
+      if (createdUsers.length > 0) {
+        setUsers((prev) => {
+          const next = [...createdUsers, ...prev];
+          demoDataService.saveUsers(next);
+          return next;
+        });
+      }
+      if (createdStudents.length > 0) {
+        setStudents((prev) => {
+          const next = [...createdStudents, ...prev];
+          demoDataService.saveStudents(next);
+          return next;
+        });
+      }
+
+      logActivity({
+        activity: 'Bulk student directory imported',
+        category: 'admin',
+        userName: actorName,
+        role: 'admin',
+        details: `Imported ${createdUsers.length} account(s) from CSV/Excel, skipped ${skipped.length}.`,
+        status: 'success',
+      });
+
+      return {
+        createdCount: createdUsers.length,
+        skippedCount: skipped.length,
+        skipped,
+      };
+    },
+    [logActivity, refreshFromServer, settings.academicYear, settings.schoolName, users]
   );
 
   const updateAccountAsync = useCallback(
@@ -1817,6 +1984,7 @@ function buildNewStudentRecord(
         isSyncingFromServer,
         refreshFromServer,
         createAccountAsync,
+        bulkImportAccountsAsync,
         updateAccountAsync,
         toggleAccountStatusAsync,
       }}

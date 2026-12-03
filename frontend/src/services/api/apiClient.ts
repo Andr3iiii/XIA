@@ -232,6 +232,30 @@ export const authApi = {
   },
 };
 
+export interface BulkUserImportItemPayload {
+  full_name: string;
+  email: string;
+  username?: string;
+  student_number: string;
+  password?: string;
+  role: UserRole;
+  section?: string;
+  is_active?: boolean;
+  row_number?: number;
+}
+
+export interface BulkUserImportResponse {
+  created_count: number;
+  skipped_count: number;
+  created_users: ApiUserSummary[];
+  skipped: {
+    row_number: number;
+    email: string;
+    student_number: string;
+    reason: string;
+  }[];
+}
+
 export const adminApi = {
   createUser(payload: {
     username: string;
@@ -240,10 +264,19 @@ export const adminApi = {
     password: string;
     role: UserRole;
     section?: string;
+    student_number?: string;
+    is_active?: boolean;
   }): Promise<ApiUserSummary> {
     return apiRequest<ApiUserSummary>('/admin/users', {
       method: 'POST',
       body: JSON.stringify(payload),
+    });
+  },
+
+  bulkImportUsers(users: BulkUserImportItemPayload[]): Promise<BulkUserImportResponse> {
+    return apiRequest<BulkUserImportResponse>('/admin/users/bulk-import', {
+      method: 'POST',
+      body: JSON.stringify({ users }),
     });
   },
 
