@@ -108,7 +108,7 @@ def _build_default_student_record(u: User, st: Student) -> Dict[str, Any]:
         "section": st.section or "Einstein",
         "academicYear": st.academic_year or "2025-2026",
         "school": "University of Nueva Caceres",
-        "adviser": st.adviser_name or "Assigned Class Adviser",
+        "adviser": st.adviser or "Assigned Class Adviser",
         "guardianName": st.guardian_name or f"Parent / Guardian of {first_name}",
         "guardianContact": st.guardian_contact or "",
         "bio": st.bio or "",
