@@ -5,7 +5,6 @@ import {
   Bell,
   CalendarClock,
   ChevronDown,
-  Compass,
   LogOut,
   Mail,
   Menu,
@@ -13,6 +12,7 @@ import {
   User,
   X,
 } from 'lucide-react';
+import uncLogo from '@/assets/unc image.png';
 import { useAuth } from '@/context/AuthContext';
 import { useDemoData } from '@/context/DemoDataContext';
 import type { StudentNotification } from '@/types';
@@ -104,9 +104,11 @@ export const PortalShell: React.FC<PortalShellProps> = ({
       {/* Brand header */}
       <div className="flex h-16 shrink-0 items-center justify-between px-4 border-b border-neutral-200">
         <div className="flex items-center gap-2.5 min-w-0">
-          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-red-700 text-white shadow-xs">
-            <Compass className="h-4 w-4" />
-          </div>
+          <img
+            src={uncLogo}
+            alt="University of Nueva Caceres Logo"
+            className="h-9 w-9 shrink-0 object-contain"
+          />
           <div className="min-w-0">
             <p className="text-sm font-semibold tracking-tight text-neutral-900 truncate">
               StrandPath XAI
@@ -443,17 +445,19 @@ export const PortalShell: React.FC<PortalShellProps> = ({
                         </button>
                       )}
 
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setAvatarMenuOpen(false);
-                          navigate(`/${user.role}/settings`);
-                        }}
-                        className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium text-neutral-700 hover:bg-neutral-100 transition-colors"
-                      >
-                        <SettingsIcon className="h-3.5 w-3.5" />
-                        <span>Settings</span>
-                      </button>
+                      {user.role !== 'student' && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAvatarMenuOpen(false);
+                            navigate(`/${user.role}/settings`);
+                          }}
+                          className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium text-neutral-700 hover:bg-neutral-100 transition-colors"
+                        >
+                          <SettingsIcon className="h-3.5 w-3.5" />
+                          <span>Settings</span>
+                        </button>
+                      )}
 
                       <div className="my-1 border-t border-neutral-100" />
 

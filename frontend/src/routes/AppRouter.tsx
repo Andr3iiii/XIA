@@ -10,7 +10,6 @@ import { UnauthorizedPage } from '@/pages/auth/UnauthorizedPage';
 import { StudentLayout } from '@/layouts/StudentLayout/StudentLayout';
 import { AptitudeAssessmentPage } from '@/pages/student/AptitudeAssessmentPage';
 import { CareerInterestAssessmentPage } from '@/pages/student/CareerInterestAssessmentPage';
-import { StudentSettingsPage } from '@/pages/student/StudentSettingsPage';
 
 import { CounselorLayout } from '@/layouts/CounselorLayout/CounselorLayout';
 import { CounselorDashboardPage } from '@/pages/counselor/CounselorDashboardPage';
@@ -66,7 +65,7 @@ export const AppRouter: React.FC = () => {
               <Route path="pathways" element={<Navigate to="/student/aptitude" replace />} />
               <Route path="recommendations" element={<Navigate to="/student/aptitude" replace />} />
               <Route path="history" element={<Navigate to="/student/aptitude" replace />} />
-              <Route path="settings" element={<StudentSettingsPage />} />
+              <Route path="settings" element={<Navigate to="/student/aptitude" replace />} />
             </Route>
           </Route>
 

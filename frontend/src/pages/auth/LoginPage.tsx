@@ -11,14 +11,13 @@ import DialogTitle from '@mui/joy/DialogTitle';
 import DialogContent from '@mui/joy/DialogContent';
 import DialogActions from '@mui/joy/DialogActions';
 import {
-  Compass,
+  AlertCircle,
+  CheckCircle2,
   Eye,
   EyeOff,
-  AlertCircle,
   KeyRound,
-  ShieldCheck,
-  CheckCircle2,
 } from 'lucide-react';
+import uncLogo from '@/assets/unc image.png';
 import { AuthLayout } from '@/layouts/AuthLayout/AuthLayout';
 import { getDashboardPathForRole, useAuth } from '@/context/AuthContext';
 import { useNotification } from '@/context/NotificationContext';
@@ -40,21 +39,21 @@ const DEMO_PRESETS = [
     name: 'Maya Santos',
     email: 'student@strandpath.demo',
     pass: 'student123',
-    note: 'View completed charts & explanations',
+    note: 'View completed profile & schedule',
   },
   {
     label: 'Student (In-Progress)',
     name: 'Carlos Reyes',
     email: 'student2@strandpath.demo',
     pass: 'student123',
-    note: 'Take fresh assessments from scratch',
+    note: 'Take scheduled assessments',
   },
   {
     label: 'Guidance Counselor',
     name: 'Dr. Elena Cruz, RGC',
     email: 'counselor@strandpath.demo',
     pass: 'counselor123',
-    note: 'Review cohort, notes & analytics',
+    note: 'Manage schedules, exams & invitations',
   },
   {
     label: 'Master Admin',
@@ -127,74 +126,35 @@ export const LoginPage: React.FC = () => {
 
   return (
     <AuthLayout>
-      <div className="w-full max-w-4xl grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
-        {/* Left institutional crimson panel */}
-        <div className="lg:col-span-5 rounded-xl border border-red-700/30 bg-red-700 text-white p-7 flex flex-col justify-between shadow-sm">
-          <div>
-            <div className="flex items-center gap-3">
-              <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-white/15 border border-white/20">
-                <Compass className="h-5 w-5 text-amber-200" />
-              </div>
-              <div>
-                <p className="text-base font-semibold tracking-tight">StrandPath XAI</p>
-                <p className="text-xs text-red-100/90">Grade 10 Decision Support Platform</p>
-              </div>
-            </div>
-
-            <h1 className="mt-7 text-xl font-semibold leading-snug tracking-tight">
-              Explainable AI-Based Aptitude-Interest Profiling for Senior High School Strands
-            </h1>
-            <p className="mt-3 text-xs sm:text-sm leading-relaxed text-red-100/90">
-              A unified academic guidance platform supporting Grade 10 students, registered
-              guidance counselors, and school administrators through transparent strand profiling.
-            </p>
-
-            <div className="mt-6 space-y-2.5 text-xs text-red-50">
-              <div className="flex items-start gap-2">
-                <ShieldCheck className="h-4 w-4 text-amber-300 shrink-0 mt-0.5" />
-                <span>Single unified sign-in with automatic role detection and portal routing.</span>
-              </div>
-              <div className="flex items-start gap-2">
-                <ShieldCheck className="h-4 w-4 text-amber-300 shrink-0 mt-0.5" />
-                <span>Multi-dimensional aptitude, career interest, and academic profiling.</span>
-              </div>
-              <div className="flex items-start gap-2">
-                <ShieldCheck className="h-4 w-4 text-amber-300 shrink-0 mt-0.5" />
-                <span>Visual statistical breakdowns designed for guidance counseling consultations.</span>
-              </div>
-            </div>
-          </div>
-
-          <div className="mt-8 rounded-lg border border-white/20 bg-white/10 p-3 text-[11px] leading-relaxed text-red-50">
-            <span className="font-semibold text-white">Phase 1 Frontend Prototype: </span>
-            Authentication and role access are simulated locally for UI/UX validation. Server-enforced
-            authentication (FastAPI + PostgreSQL) will replace this layer in Phase 2.
-          </div>
-        </div>
-
-        {/* Right unified login form */}
-        <div className="lg:col-span-7 rounded-xl border border-neutral-200 bg-white p-6 sm:p-8 shadow-sm">
-          <div>
-            <h2 className="text-lg font-semibold text-neutral-900">
+      <div className="w-full max-w-lg">
+        <div className="rounded-2xl border border-neutral-200 bg-white p-6 sm:p-8 shadow-sm">
+          {/* UNC Institutional Crest & Header */}
+          <div className="flex flex-col items-center text-center">
+            <img
+              src={uncLogo}
+              alt="University of Nueva Caceres Logo"
+              className="h-20 w-20 object-contain"
+            />
+            <h1 className="mt-3 text-lg font-semibold tracking-tight text-neutral-900">
               Sign in to your account
-            </h2>
-            <p className="mt-1 text-xs text-neutral-500">
-              Enter your assigned institutional username or email. Your role is determined automatically
-              upon verification.
+            </h1>
+            <p className="mt-1 text-xs text-neutral-500 max-w-sm">
+              Enter your assigned institutional username or email. Your role is determined
+              automatically upon verification.
             </p>
           </div>
 
           {authError && (
             <div
               role="alert"
-              className="mt-4 flex items-start gap-2.5 rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-red-600"
+              className="mt-5 flex items-start gap-2.5 rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-red-700"
             >
               <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
               <span>{authError}</span>
             </div>
           )}
 
-          <form onSubmit={handleSubmit(onSubmit)} className="mt-5 space-y-4" noValidate>
+          <form onSubmit={handleSubmit(onSubmit)} className="mt-6 space-y-4" noValidate>
             <div>
               <label
                 htmlFor="identifier"
@@ -208,10 +168,10 @@ export const LoginPage: React.FC = () => {
                 autoComplete="username"
                 placeholder="e.g., student@strandpath.demo"
                 {...register('identifier')}
-                className="w-full rounded-lg border border-neutral-300 bg-white px-3.5 py-2 text-sm text-neutral-900 placeholder:text-neutral-400 focus:border-red-400 focus:outline-none focus:ring-2 focus:ring-red-400/20"
+                className="w-full rounded-lg border border-neutral-300 bg-white px-3.5 py-2 text-sm text-neutral-900 placeholder:text-neutral-400 focus:border-red-700 focus:outline-none focus:ring-2 focus:ring-red-700/15"
               />
               {errors.identifier && (
-                <p className="mt-1 text-xs text-red-600">{errors.identifier.message}</p>
+                <p className="mt-1 text-xs text-red-700">{errors.identifier.message}</p>
               )}
             </div>
 
@@ -242,7 +202,7 @@ export const LoginPage: React.FC = () => {
                   autoComplete="current-password"
                   placeholder="Enter your password"
                   {...register('password')}
-                  className="w-full rounded-lg border border-neutral-300 bg-white pl-3.5 pr-10 py-2 text-sm text-neutral-900 placeholder:text-neutral-400 focus:border-red-400 focus:outline-none focus:ring-2 focus:ring-red-400/20"
+                  className="w-full rounded-lg border border-neutral-300 bg-white pl-3.5 pr-10 py-2 text-sm text-neutral-900 placeholder:text-neutral-400 focus:border-red-700 focus:outline-none focus:ring-2 focus:ring-red-700/15"
                 />
                 <button
                   type="button"
@@ -254,7 +214,7 @@ export const LoginPage: React.FC = () => {
                 </button>
               </div>
               {errors.password && (
-                <p className="mt-1 text-xs text-red-600">{errors.password.message}</p>
+                <p className="mt-1 text-xs text-red-700">{errors.password.message}</p>
               )}
             </div>
 
@@ -306,7 +266,13 @@ export const LoginPage: React.FC = () => {
       </div>
 
       {/* Forgot Password Prototype Modal */}
-      <Modal open={forgotOpen} onClose={() => setForgotOpen(false)}>
+      <Modal
+        open={forgotOpen}
+        onClose={(_e, reason) => {
+          if (reason === 'backdropClick' || reason === 'escapeKeyDown') return;
+          setForgotOpen(false);
+        }}
+      >
         <ModalDialog variant="outlined" sx={{ maxWidth: 420, width: '92%' }}>
           <DialogTitle sx={{ fontSize: '1rem', fontWeight: 600 }}>
             Password Recovery (Prototype)
@@ -319,8 +285,8 @@ export const LoginPage: React.FC = () => {
                   <div>
                     <p className="font-semibold">Simulated recovery request recorded</p>
                     <p className="mt-0.5">
-                      No email was sent in Phase 1. In Phase 2, password resets will be handled via
-                      verified school email tokens and administrator reset controls.
+                      No email was sent in prototype mode. Contact your Guidance Office or system
+                      administrator for password resets.
                     </p>
                   </div>
                 </div>
@@ -328,8 +294,7 @@ export const LoginPage: React.FC = () => {
             ) : (
               <form id="forgot-password-form" onSubmit={handleForgotSubmit} className="space-y-3 pt-1">
                 <p className="text-xs text-neutral-600 leading-relaxed">
-                  Enter your registered school email address. In this Phase 1 prototype, password
-                  recovery is simulated — use the demo quick-fill accounts to sign in.
+                  Enter your registered school email address to request a password reset.
                 </p>
                 <input
                   type="email"
@@ -337,7 +302,7 @@ export const LoginPage: React.FC = () => {
                   value={forgotEmail}
                   onChange={(e) => setForgotEmail(e.target.value)}
                   placeholder="name@strandpath.demo"
-                  className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900 focus:border-red-400 focus:outline-none"
+                  className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900 focus:border-red-700 focus:outline-none"
                 />
               </form>
             )}
@@ -354,7 +319,7 @@ export const LoginPage: React.FC = () => {
               size="sm"
               onClick={() => setForgotOpen(false)}
             >
-              Close
+              Back
             </Button>
           </DialogActions>
         </ModalDialog>

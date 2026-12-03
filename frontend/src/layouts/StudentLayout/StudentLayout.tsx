@@ -4,7 +4,6 @@ import {
   BrainCircuit,
   CalendarDays,
   Compass,
-  Settings,
 } from 'lucide-react';
 import { PortalShell, type NavGroup } from '@/components/layout/PortalShell';
 
@@ -20,12 +19,6 @@ const STUDENT_NAV_GROUPS: NavGroup[] = [
     label: 'Schedule',
     items: [
       { label: 'Schedule Calendar', to: '/student/schedule', icon: <CalendarDays className="h-4 w-4" /> },
-    ],
-  },
-  {
-    label: 'Account',
-    items: [
-      { label: 'Settings', to: '/student/settings', icon: <Settings className="h-4 w-4" /> },
     ],
   },
 ];
