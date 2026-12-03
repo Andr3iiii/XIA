@@ -110,11 +110,11 @@ def create_user(
         if requested_student_num:
             student_num = requested_student_num
         else:
-            seq = db.query(Student).count() + 101
-            student_num = f"G10-2026-{seq:04d}"
+            seq = db.query(Student).count() + 10001
+            student_num = f"26-{seq:05d}"
             while db.query(Student).filter(Student.student_number == student_num).first():
                 seq += 1
-                student_num = f"G10-2026-{seq:04d}"
+                student_num = f"26-{seq:05d}"
         db.add(
             Student(
                 student_number=student_num,
@@ -346,11 +346,11 @@ def patch_user(
     if user.role == "student":
         st = db.query(Student).filter(Student.user_id == user.id).first()
         if st is None:
-            seq = db.query(Student).count() + 101
-            student_num = f"G10-2026-{seq:04d}"
+            seq = db.query(Student).count() + 10001
+            student_num = f"26-{seq:05d}"
             while db.query(Student).filter(Student.student_number == student_num).first():
                 seq += 1
-                student_num = f"G10-2026-{seq:04d}"
+                student_num = f"26-{seq:05d}"
             db.add(
                 Student(
                     student_number=student_num,

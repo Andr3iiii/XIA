@@ -502,63 +502,94 @@ export const UserManagementPage: React.FC = () => {
       >
         <ModalDialog
           variant="outlined"
-          sx={{ maxWidth: 880, width: '96%', maxHeight: '92vh', overflow: 'auto' }}
+          sx={{ maxWidth: 980, width: '96%', maxHeight: '92vh', overflow: 'auto', p: 3 }}
         >
-          <DialogTitle sx={{ fontSize: '1rem', fontWeight: 600 }}>
+          <DialogTitle sx={{ fontSize: '1.1rem', fontWeight: 700, mb: 0.5 }}>
             Upload Student Directory (CSV / Excel)
           </DialogTitle>
           <DialogContent>
-            <div className="space-y-4 pt-1">
-              {/* Automatic Credentials Rule */}
-              <div className="rounded-lg border border-amber-200 bg-amber-50/70 px-4 py-3 text-xs text-amber-950">
-                <p className="font-semibold text-amber-900">
-                  Automatic Student Login Credentials
-                </p>
-                <p className="mt-0.5 text-amber-800">
-                  Each uploaded user&apos;s <span className="font-semibold">Username</span> is automatically taken from their{' '}
-                  <span className="font-semibold">Email</span>, and their initial{' '}
-                  <span className="font-semibold">Password</span> is set to their{' '}
-                  <span className="font-semibold">ID Number</span> (min. 4 characters, securely hashed for multi-device login).
-                </p>
-              </div>
-
-              {/* Download Template Card */}
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-lg border border-neutral-200 bg-neutral-50 px-4 py-3">
-                <div className="flex items-center gap-2.5">
-                  <FileSpreadsheet className="h-4 w-4 text-red-700 shrink-0" />
-                  <div className="text-xs">
-                    <p className="font-semibold text-neutral-900">
-                      Download Student Directory Template
-                    </p>
-                    <p className="text-neutral-500">
-                      Columns: User, Email, ID Number, Role, Section, Status
-                    </p>
+            <div className="space-y-5 pt-2">
+              {/* Step 1: Download Spacious Template + Clear Format Example */}
+              <div className="rounded-xl border border-neutral-200 bg-neutral-50/70 p-4 space-y-3.5">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="flex items-start gap-3">
+                    <div className="rounded-lg bg-red-50 border border-red-100 p-2 shrink-0">
+                      <FileSpreadsheet className="h-4 w-4 text-red-700" />
+                    </div>
+                    <div>
+                      <p className="text-sm font-semibold text-neutral-900">
+                        Step 1: Download &amp; Fill Out the Template
+                      </p>
+                      <p className="text-xs text-neutral-600 mt-0.5">
+                        Use <span className="font-semibold text-neutral-800">Excel (.xlsx)</span> for pre-sized columns and spacing, or download the plain CSV version.
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <Button
+                      size="sm"
+                      variant="soft"
+                      color="danger"
+                      startDecorator={<Download className="h-3.5 w-3.5" />}
+                      onClick={downloadStudentDirectoryExcelTemplate}
+                    >
+                      Excel Template (.xlsx)
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="outlined"
+                      color="neutral"
+                      startDecorator={<Download className="h-3.5 w-3.5" />}
+                      onClick={downloadStudentDirectoryCsvTemplate}
+                    >
+                      CSV Template
+                    </Button>
                   </div>
                 </div>
-                <div className="flex flex-wrap items-center gap-2 shrink-0">
-                  <Button
-                    size="sm"
-                    variant="outlined"
-                    color="neutral"
-                    startDecorator={<Download className="h-3.5 w-3.5" />}
-                    onClick={downloadStudentDirectoryCsvTemplate}
-                  >
-                    CSV Template
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="outlined"
-                    color="neutral"
-                    startDecorator={<Download className="h-3.5 w-3.5" />}
-                    onClick={downloadStudentDirectoryExcelTemplate}
-                  >
-                    Excel (.xlsx)
-                  </Button>
+
+                {/* Clear Visual Column Reference */}
+                <div className="rounded-lg border border-neutral-200 bg-white overflow-x-auto">
+                  <table className="w-full table-fixed text-left border-collapse min-w-[680px]">
+                    <thead>
+                      <tr className="border-b border-neutral-200 bg-neutral-50 text-[11px] font-semibold uppercase tracking-wider text-neutral-500">
+                        <th className="w-[21%] px-3.5 py-2.5">User</th>
+                        <th className="w-[26%] px-3.5 py-2.5">Email (Username)</th>
+                        <th className="w-[16%] px-3.5 py-2.5">ID Number (Pass)</th>
+                        <th className="w-[10%] px-3.5 py-2.5">Role</th>
+                        <th className="w-[17%] px-3.5 py-2.5">Section</th>
+                        <th className="w-[10%] px-3.5 py-2.5">Status</th>
+                      </tr>
+                    </thead>
+                    <tbody className="text-xs text-neutral-700">
+                      <tr>
+                        <td className="px-3.5 py-2.5 font-medium text-neutral-900">Maria Clara Santos</td>
+                        <td className="px-3.5 py-2.5 font-mono text-[11px] text-neutral-700 break-all">
+                          maria.santos@unc.edu.ph
+                        </td>
+                        <td className="px-3.5 py-2.5 font-mono text-[11px] font-medium text-neutral-900">
+                          22-37962
+                        </td>
+                        <td className="px-3.5 py-2.5">Student</td>
+                        <td className="px-3.5 py-2.5">Grade 10 - Einstein</td>
+                        <td className="px-3.5 py-2.5">Active</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+
+                {/* Automatic Credentials Summary Pills */}
+                <div className="flex flex-wrap items-center gap-2 text-xs text-amber-900">
+                  <span className="inline-flex items-center rounded-md border border-amber-200 bg-amber-50 px-2.5 py-1 font-medium">
+                    Login Username = Email
+                  </span>
+                  <span className="inline-flex items-center rounded-md border border-amber-200 bg-amber-50 px-2.5 py-1 font-medium">
+                    Initial Password = ID Number (Format: School Year - Student No., e.g., 22-37962)
+                  </span>
                 </div>
               </div>
 
-              {/* File Picker */}
-              <div className="rounded-lg border-2 border-dashed border-neutral-300 bg-white px-5 py-5 text-center">
+              {/* Step 2: File Picker */}
+              <div className="rounded-xl border-2 border-dashed border-neutral-300 bg-white px-6 py-6 text-center">
                 <input
                   ref={fileInputRef}
                   type="file"
@@ -567,15 +598,15 @@ export const UserManagementPage: React.FC = () => {
                   className="hidden"
                   id="student-directory-upload-input"
                 />
-                <div className="flex flex-col items-center gap-2">
+                <div className="flex flex-col items-center gap-2.5">
                   <Upload className="h-5 w-5 text-red-700" />
-                  <p className="text-sm font-medium text-neutral-800">
+                  <p className="text-sm font-semibold text-neutral-900">
                     {uploadedFileName
                       ? `Selected file: ${uploadedFileName}`
-                      : 'Choose a CSV or Excel (.xlsx) Student Directory file'}
+                      : 'Step 2: Select Your Completed CSV or Excel (.xlsx) File'}
                   </p>
                   <p className="text-xs text-neutral-500">
-                    Supports .csv, .xlsx, and .xls files formatted like the User Management table.
+                    Supports .xlsx, .xls, and .csv files. Review all parsed accounts below before importing.
                   </p>
                   <Button
                     size="sm"
@@ -590,7 +621,7 @@ export const UserManagementPage: React.FC = () => {
               </div>
 
               {importError && (
-                <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+                <div className="rounded-md border border-red-200 bg-red-50 px-4 py-2.5 text-xs text-red-700">
                   {importError}
                 </div>
               )}
@@ -598,12 +629,12 @@ export const UserManagementPage: React.FC = () => {
               {/* Parse Summary */}
               {uploadedFileName && !isParsing && (
                 <div className="flex flex-wrap items-center gap-3 text-xs">
-                  <span className="inline-flex items-center gap-1.5 rounded-md border border-emerald-200 bg-emerald-50 px-2.5 py-1 font-medium text-emerald-800">
+                  <span className="inline-flex items-center gap-1.5 rounded-md border border-emerald-200 bg-emerald-50 px-3 py-1.5 font-medium text-emerald-800">
                     <CheckCircle2 className="h-3.5 w-3.5" />
-                    {parsedRows.length} valid account(s) ready
+                    {parsedRows.length} valid account(s) ready to import
                   </span>
                   {parseErrors.length > 0 && (
-                    <span className="inline-flex items-center gap-1.5 rounded-md border border-amber-200 bg-amber-50 px-2.5 py-1 font-medium text-amber-800">
+                    <span className="inline-flex items-center gap-1.5 rounded-md border border-amber-200 bg-amber-50 px-3 py-1.5 font-medium text-amber-800">
                       <AlertTriangle className="h-3.5 w-3.5" />
                       {parseErrors.length} row(s) skipped due to errors
                     </span>
@@ -614,11 +645,11 @@ export const UserManagementPage: React.FC = () => {
 
               {/* Row Validation Errors */}
               {parseErrors.length > 0 && (
-                <div className="rounded-lg border border-red-200 bg-red-50/70 p-3">
-                  <p className="text-xs font-semibold text-red-800 mb-1.5">
+                <div className="rounded-lg border border-red-200 bg-red-50/70 p-3.5">
+                  <p className="text-xs font-semibold text-red-800 mb-2">
                     Skipped Rows ({parseErrors.length})
                   </p>
-                  <ul className="max-h-28 overflow-y-auto space-y-1 text-xs text-red-700">
+                  <ul className="max-h-32 overflow-y-auto space-y-1.5 text-xs text-red-700">
                     {parseErrors.map((err, index) => (
                       <li key={`${err.rowNumber}-${index}`}>
                         <span className="font-mono font-semibold">Row {err.rowNumber}:</span>{' '}
@@ -631,33 +662,35 @@ export const UserManagementPage: React.FC = () => {
 
               {/* Preview Table (Same 6-column format as User Management) */}
               {parsedRows.length > 0 && (
-                <div className="rounded-lg border border-neutral-200 overflow-hidden bg-white">
+                <div className="rounded-xl border border-neutral-200 overflow-hidden bg-white">
                   <div className="overflow-x-auto">
-                    <table className="w-full table-fixed text-left border-collapse">
+                    <table className="w-full table-fixed text-left border-collapse min-w-[740px]">
                       <thead>
                         <tr className="border-b border-neutral-200 bg-neutral-50 text-[11px] font-semibold uppercase tracking-wider text-neutral-500">
-                          <th className="w-[24%] px-4 py-3">User</th>
-                          <th className="w-[24%] px-3 py-3">Username</th>
-                          <th className="w-[11%] px-3 py-3">Role</th>
-                          <th className="w-[18%] px-3 py-3">Section</th>
-                          <th className="w-[11%] px-3 py-3">Status</th>
-                          <th className="w-[12%] px-4 py-3 text-right">Actions</th>
+                          <th className="w-[24%] px-4 py-3.5">User</th>
+                          <th className="w-[26%] px-4 py-3.5">Username</th>
+                          <th className="w-[11%] px-3 py-3.5">Role</th>
+                          <th className="w-[17%] px-3 py-3.5">Section</th>
+                          <th className="w-[10%] px-3 py-3.5">Status</th>
+                          <th className="w-[12%] px-4 py-3.5 text-right">Actions</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-neutral-100 text-xs">
+                      <tbody className="divide-y divide-neutral-100 text-sm">
                         {previewPagination.paginatedItems.map((row) => (
                           <tr key={`${row.rowNumber}-${row.email}`} className="hover:bg-red-50/20">
-                            <td className="px-4 py-2.5 break-words">
+                            <td className="px-4 py-3.5 break-words">
                               <p className="font-semibold text-neutral-900">{row.fullName}</p>
-                              <p className="font-mono text-[11px] text-neutral-500 break-all">
+                              <p className="font-mono text-xs text-neutral-500 break-all mt-0.5">
                                 {row.email}
                               </p>
                             </td>
-                            <td className="px-3 py-2.5 font-mono text-[11px] text-neutral-700 break-all">
+                            <td className="px-4 py-3.5 font-mono text-xs text-neutral-700 break-all">
                               <p>{row.username}</p>
-                              <p className="text-neutral-500">Pass / ID: {row.idNumber}</p>
+                              <span className="inline-block mt-1 rounded bg-neutral-100 px-1.5 py-0.5 text-[11px] text-neutral-600">
+                                Pass / ID: {row.idNumber}
+                              </span>
                             </td>
-                            <td className="px-3 py-2.5">
+                            <td className="px-3 py-3.5">
                               <StatusBadge
                                 label={
                                   row.role === 'admin'
@@ -675,20 +708,20 @@ export const UserManagementPage: React.FC = () => {
                                 }
                               />
                             </td>
-                            <td className="px-3 py-2.5 text-neutral-700 break-words">
+                            <td className="px-3 py-3.5 text-xs text-neutral-700 break-words">
                               {row.titleOrSection}
                             </td>
-                            <td className="px-3 py-2.5">
+                            <td className="px-3 py-3.5">
                               <StatusBadge
                                 label={row.status === 'active' ? 'Active' : 'Inactive'}
                                 tone={row.status === 'active' ? 'success' : 'danger'}
                               />
                             </td>
-                            <td className="px-4 py-2.5 text-right">
+                            <td className="px-4 py-3.5 text-right">
                               <button
                                 type="button"
                                 onClick={() => handleRemovePreviewRow(row.rowNumber)}
-                                className="rounded-md border border-neutral-200 bg-white px-2 py-1 text-[11px] font-medium text-red-700 hover:bg-red-50"
+                                className="rounded-md border border-neutral-200 bg-white px-2.5 py-1 text-xs font-medium text-red-700 hover:bg-red-50"
                               >
                                 Remove
                               </button>
@@ -709,7 +742,7 @@ export const UserManagementPage: React.FC = () => {
               )}
             </div>
           </DialogContent>
-          <DialogActions>
+          <DialogActions sx={{ pt: 2 }}>
             <Button
               size="sm"
               disabled={parsedRows.length === 0 || isParsing}
@@ -863,7 +896,7 @@ export const UserManagementPage: React.FC = () => {
                       type="text"
                       value={form.studentId}
                       onChange={(e) => setForm((f) => ({ ...f, studentId: e.target.value }))}
-                      placeholder="e.g., 2026-0101"
+                      placeholder="e.g., 22-37962"
                       className="w-full rounded-md border border-neutral-300 bg-white px-3 py-1.5 text-sm font-mono text-neutral-900 focus:border-red-700 focus:outline-none"
                     />
                   </div>

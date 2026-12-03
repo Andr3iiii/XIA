@@ -17,7 +17,7 @@ def test_bulk_import_creates_students_with_email_username_and_id_password(client
                     "row_number": 2,
                     "full_name": "Maria Clara Santos",
                     "email": "Maria.Santos@unc.edu.ph",
-                    "student_number": "2026-0101",
+                    "student_number": "22-37962",
                     "role": "student",
                     "section": "Grade 10 - Einstein",
                     "is_active": True,
@@ -26,7 +26,7 @@ def test_bulk_import_creates_students_with_email_username_and_id_password(client
                     "row_number": 3,
                     "full_name": "Juan Miguel Dela Cruz",
                     "email": "juan.delacruz@unc.edu.ph",
-                    "student_number": "2026-0102",
+                    "student_number": "22-37963",
                     "role": "student",
                     "section": "Newton",
                     "is_active": True,
@@ -45,17 +45,17 @@ def test_bulk_import_creates_students_with_email_username_and_id_password(client
     assert maria.username == "maria.santos@unc.edu.ph"
     maria_student = db_session.query(Student).filter(Student.user_id == maria.id).first()
     assert maria_student is not None
-    assert maria_student.student_number == "2026-0101"
+    assert maria_student.student_number == "22-37962"
     assert maria_student.section == "Einstein"
 
     # Imported student can immediately log in using email as username and ID number as password
     login_resp = client.post(
         "/api/v1/auth/login",
-        json={"identifier": "maria.santos@unc.edu.ph", "password": "2026-0101"},
+        json={"identifier": "maria.santos@unc.edu.ph", "password": "22-37962"},
     )
     assert login_resp.status_code == 200, login_resp.text
     assert login_resp.json()["user"]["username"] == "maria.santos@unc.edu.ph"
-    assert login_resp.json()["user"]["student_number"] == "2026-0101"
+    assert login_resp.json()["user"]["student_number"] == "22-37962"
 
     # Workspace state immediately reflects imported users and hydrated student records
     ws_resp = client.get("/api/v1/workspace/state", headers=admin_headers)
@@ -64,7 +64,7 @@ def test_bulk_import_creates_students_with_email_username_and_id_password(client
     maria_ws = next((u for u in ws_users if u["email"] == "maria.santos@unc.edu.ph"), None)
     assert maria_ws is not None
     assert maria_ws["titleOrSection"] == "Grade 10 - Einstein"
-    assert maria_ws["studentId"] == "2026-0101"
+    assert maria_ws["studentId"] == "22-37962"
 
 
 def test_bulk_import_skips_duplicates_and_invalid_rows(client, db_session, seeded_env):

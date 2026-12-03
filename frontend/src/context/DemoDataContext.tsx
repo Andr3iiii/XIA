@@ -1187,10 +1187,10 @@ function buildNewStudentRecord(
       actorName: string
     ): DemoUser => {
       const now = new Date().toISOString();
-      const uniqueSuffix = String(Date.now()).slice(-4);
+      const uniqueSuffix = String(Date.now()).slice(-5);
       const generatedStudentId =
         userInput.role === 'student'
-          ? userInput.studentId?.trim() || `G10-2026-${uniqueSuffix}`
+          ? userInput.studentId?.trim() || `26-${uniqueSuffix}`
           : undefined;
 
       const created: DemoUser = {
@@ -1246,7 +1246,7 @@ function buildNewStudentRecord(
           const nextRole = patch.role ?? u.role;
           const ensuredStudentId =
             nextRole === 'student'
-              ? u.studentId || patch.studentId || `G10-2026-${String(Date.now()).slice(-4)}`
+              ? u.studentId || patch.studentId || `26-${String(Date.now()).slice(-5)}`
               : u.studentId;
           updatedUserRecord = {
             ...u,

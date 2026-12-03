@@ -45,6 +45,10 @@ function isValidEmail(email: string): boolean {
   return local.length >= 1 && domain.includes('.') && !domain.startsWith('.') && !domain.endsWith('.');
 }
 
+function isValidStudentIdFormat(idNumber: string): boolean {
+  return /^\d{2,4}-\d{4,6}$/.test(idNumber.trim());
+}
+
 function parseRole(rawRole: string): UserRole | null {
   const cleaned = rawRole.trim().toLowerCase();
   if (!cleaned || cleaned === 'student' || cleaned === 'grade 10 student') return 'student';
@@ -194,6 +198,11 @@ export async function parseUserDirectoryFile(
     ]);
     const rawStatus = pickField(normalized, ['status', 'accountstatus']);
 
+    // Ignore untouched blank template rows (even if Role/Status defaults are pre-populated)
+    if (!fullName && !email && !rawUsername && !idNumber) {
+      return;
+    }
+
     if (fullName.length < 2) {
       errors.push({ rowNumber, message: 'Missing or invalid full name in User column.' });
       return;
@@ -217,11 +226,11 @@ export async function parseUserDirectoryFile(
       return;
     }
 
-    // Rule: Password is the student's ID number
+    // Rule: Password is the student's ID number (format: School Year - Student Number, e.g., 22-37962)
     if (idNumber.length < 4) {
       errors.push({
         rowNumber,
-        message: `ID Number "${idNumber || '(blank)'}" must be at least 4 characters (used as initial password).`,
+        message: `ID Number "${idNumber || '(blank)'}" is required (format: School Year - Student Number, e.g., 22-37962).`,
       });
       return;
     }
@@ -239,6 +248,14 @@ export async function parseUserDirectoryFile(
       errors.push({
         rowNumber,
         message: `Invalid role "${rawRole}". Use Student, Counselor, or Admin.`,
+      });
+      return;
+    }
+
+    if (role === 'student' && !isValidStudentIdFormat(idNumber)) {
+      errors.push({
+        rowNumber,
+        message: `Invalid Student ID Number "${idNumber}". Use School Year - Student Number format (e.g., 22-37962).`,
       });
       return;
     }
@@ -304,18 +321,19 @@ export async function parseUserDirectoryFile(
 const TEMPLATE_HEADERS = ['User', 'Email', 'ID Number', 'Role', 'Section', 'Status'];
 
 const SAMPLE_DIRECTORY_ROWS = [
-  ['Maria Clara Santos', 'maria.santos@unc.edu.ph', '2026-0101', 'Student', 'Grade 10 - Einstein', 'Active'],
-  ['Juan Miguel Dela Cruz', 'juan.delacruz@unc.edu.ph', '2026-0102', 'Student', 'Grade 10 - Einstein', 'Active'],
-  ['Sofia Andrea Reyes', 'sofia.reyes@unc.edu.ph', '2026-0103', 'Student', 'Grade 10 - Newton', 'Active'],
-  ['Gabriel Luis Mendoza', 'gabriel.mendoza@unc.edu.ph', '2026-0104', 'Student', 'Grade 10 - Rizal', 'Active'],
+  ['Maria Clara Santos', 'maria.santos@unc.edu.ph', '22-37962', 'Student', 'Grade 10 - Einstein', 'Active'],
+  ['Juan Miguel Dela Cruz', 'juan.delacruz@unc.edu.ph', '22-37963', 'Student', 'Grade 10 - Einstein', 'Active'],
+  ['Sofia Andrea Reyes', 'sofia.reyes@unc.edu.ph', '22-37964', 'Student', 'Grade 10 - Newton', 'Active'],
+  ['Gabriel Luis Mendoza', 'gabriel.mendoza@unc.edu.ph', '22-37965', 'Student', 'Grade 10 - Rizal', 'Active'],
 ];
 
 export function downloadStudentDirectoryCsvTemplate(): void {
-  const escapeCsv = (val: string) => `"${val.replace(/"/g, '""')}"`;
+  const escapeCsv = (val: string) =>
+    /[",\r\n]/.test(val) ? `"${val.replace(/"/g, '""')}"` : val;
   const csv = [
     TEMPLATE_HEADERS.map(escapeCsv).join(','),
     ...SAMPLE_DIRECTORY_ROWS.map((r) => r.map(escapeCsv).join(',')),
-  ].join('\n');
+  ].join('\r\n');
 
   const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8;' });
   const url = URL.createObjectURL(blob);
@@ -327,33 +345,68 @@ export function downloadStudentDirectoryCsvTemplate(): void {
 }
 
 export function downloadStudentDirectoryExcelTemplate(): void {
-  const wsData = [TEMPLATE_HEADERS, ...SAMPLE_DIRECTORY_ROWS];
+  const blankEntryRows = Array.from({ length: 20 }, () => ['', '', '', '', '', '']);
+  const wsData = [TEMPLATE_HEADERS, ...SAMPLE_DIRECTORY_ROWS, ...blankEntryRows];
   const ws = XLSX.utils.aoa_to_sheet(wsData);
+
+  // Generous column widths so names, emails, ID numbers, and sections never look cramped
   ws['!cols'] = [
-    { wch: 26 },
-    { wch: 30 },
-    { wch: 16 },
-    { wch: 12 },
-    { wch: 22 },
-    { wch: 12 },
+    { wch: 34 }, // User (Full Name)
+    { wch: 38 }, // Email (Login Username)
+    { wch: 22 }, // ID Number (Initial Password)
+    { wch: 18 }, // Role
+    { wch: 28 }, // Section
+    { wch: 16 }, // Status
   ];
 
-  const guide = XLSX.utils.aoa_to_sheet([
-    ['StrandPath XAI — Student Directory Bulk Upload Guide'],
-    [''],
-    ['Automatic Login Credentials:'],
-    ['- Username: Automatically taken from the Email column (students sign in with their email).'],
-    ['- Password: Automatically set to the ID Number column (minimum 4 characters, securely hashed).'],
-    [''],
-    ['Columns:'],
-    ['1. User: Full Name of the student (required).'],
-    ['2. Email: Valid email address (required, must be unique; also used as Username).'],
-    ['3. ID Number: Official Student ID / LRN (required, min. 4 chars; also used as Password).'],
-    ['4. Role: Student (default), Counselor, or Admin.'],
-    ['5. Section: Grade 10 section (e.g., Grade 10 - Einstein, Grade 10 - Newton, Grade 10 - Rizal).'],
-    ['6. Status: Active (default) or Inactive.'],
-  ]);
-  guide['!cols'] = [{ wch: 88 }];
+  // Comfortable row heights for header + sample rows + ready-to-fill blank rows
+  ws['!rows'] = [
+    { hpt: 28 },
+    ...SAMPLE_DIRECTORY_ROWS.map(() => ({ hpt: 22 })),
+    ...blankEntryRows.map(() => ({ hpt: 22 })),
+  ];
+
+  // Force Text format (@) on ID Number column cells so Excel never auto-converts values like 22-37962 into dates
+  for (let r = 2; r <= wsData.length; r += 1) {
+    const cellRef = `C${r}`;
+    if (!ws[cellRef]) {
+      ws[cellRef] = { t: 's', v: '', z: '@' };
+    } else {
+      ws[cellRef].t = 's';
+      ws[cellRef].z = '@';
+    }
+  }
+
+  ws['!autofilter'] = { ref: 'A1:F1' };
+
+  const guideData = [
+    ['StrandPath XAI — Student Directory Upload Guide', '', '', ''],
+    ['', '', '', ''],
+    ['Login Credential Rule', '', '', ''],
+    ['Username', 'Automatic', 'Taken directly from the Email column.', 'maria.santos@unc.edu.ph'],
+    ['Password', 'Automatic', 'Set to the ID Number (School Year - Student Number, Argon2id hashed).', '22-37962'],
+    ['', '', '', ''],
+    ['Column Name', 'Required', 'What to Enter', 'Example'],
+    ['User', 'Yes', 'Full name of the student or staff member.', 'Maria Clara Santos'],
+    ['Email', 'Yes', 'Unique valid email address (also used as login Username).', 'maria.santos@unc.edu.ph'],
+    ['ID Number', 'Yes', 'School Year - Student Number format (also used as initial Password).', '22-37962'],
+    ['Role', 'Optional', 'Student (default), Counselor, or Admin.', 'Student'],
+    ['Section', 'Optional', 'Grade 10 section name (e.g., Grade 10 - Einstein, Newton, Rizal).', 'Grade 10 - Einstein'],
+    ['Status', 'Optional', 'Active (default) or Inactive.', 'Active'],
+    ['', '', '', ''],
+    ['Tip', '', 'Replace the 4 sample rows on the "Student Directory" tab with your actual student list before uploading.', ''],
+  ];
+
+  const guide = XLSX.utils.aoa_to_sheet(guideData);
+  guide['!cols'] = [
+    { wch: 22 },
+    { wch: 14 },
+    { wch: 62 },
+    { wch: 30 },
+  ];
+  guide['!rows'] = guideData.map((_, idx) => ({
+    hpt: idx === 0 ? 28 : idx === 6 ? 24 : 22,
+  }));
 
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, 'Student Directory');
