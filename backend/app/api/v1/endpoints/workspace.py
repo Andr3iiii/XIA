@@ -1,6 +1,6 @@
 """Multi-device PostgreSQL Workspace Sync API (JWT + RBAC protected)."""
 
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Body, Depends, HTTPException, status
 from sqlalchemy.orm import Session
@@ -32,6 +32,11 @@ def _read_bucket(db: Session, key: str, default: Any) -> Any:
     return row.value
 
 
+def _read_list_bucket(db: Session, key: str) -> List[Any]:
+    value = _read_bucket(db, key, [])
+    return list(value) if isinstance(value, list) else []
+
+
 def _write_bucket(db: Session, key: str, payload: Any) -> None:
     wrapped = {"items": payload} if isinstance(payload, list) else payload
     row = db.query(SystemSetting).filter(SystemSetting.key == key).first()
@@ -42,9 +47,8 @@ def _write_bucket(db: Session, key: str, payload: Any) -> None:
     db.commit()
 
 
-def _serialize_db_user(db: Session, u: User) -> Dict[str, Any]:
-    st = db.query(Student).filter(Student.user_id == u.id).first() if u.role == "student" else None
-    section = st.section if st else None
+def _serialize_db_user(u: User, st: Optional[Student]) -> Dict[str, Any]:
+    section = st.section if st and st.section else None
     title_or_section = (
         f"Grade 10 - {section}"
         if u.role == "student" and section
@@ -55,10 +59,10 @@ def _serialize_db_user(db: Session, u: User) -> Dict[str, Any]:
         "username": u.username,
         "email": u.email,
         "password": "",
-        "fullName": u.full_name,
+        "fullName": u.full_name or "",
         "role": u.role,
         "status": "active" if u.is_active else "inactive",
-        "avatarInitials": u.avatar_initials,
+        "avatarInitials": u.avatar_initials or "ST",
         "titleOrSection": title_or_section,
         "studentId": st.student_number if st else None,
         "createdAt": u.created_at.isoformat() if u.created_at else "",
@@ -68,6 +72,7 @@ def _serialize_db_user(db: Session, u: User) -> Dict[str, Any]:
 
 def _build_default_student_record(u: User, st: Student) -> Dict[str, Any]:
     now = u.created_at.isoformat() if u.created_at else ""
+    academic_year = st.academic_year or "2025-2026"
     subjects = [
         ("math", "Mathematics 10", "Grade 10 Math Faculty"),
         ("science", "Science 10", "Grade 10 Science Faculty"),
@@ -82,7 +87,7 @@ def _build_default_student_record(u: User, st: Student) -> Dict[str, Any]:
             "id": f"{st.student_number}-{code}",
             "subjectCode": code,
             "subjectName": name,
-            "academicYear": st.academic_year or "2025-2026",
+            "academicYear": academic_year,
             "gradingPeriod": "SY Final (Q1–Q4)",
             "q1": 85,
             "q2": 85,
@@ -94,20 +99,22 @@ def _build_default_student_record(u: User, st: Student) -> Dict[str, Any]:
         }
         for code, name, teacher in subjects
     ]
-    first_name = (u.full_name.split()[0] if u.full_name else "Student")
+    name_parts = (u.full_name or "").strip().split()
+    first_name = name_parts[0] if name_parts else "Student"
+
     return {
         "id": st.student_number,
         "studentId": st.student_number,
         "userId": u.id,
-        "assignedCounselorId": "unassigned",
-        "fullName": u.full_name,
-        "email": u.email,
+        "assignedCounselorId": st.assigned_counselor_id or "unassigned",
+        "fullName": u.full_name or "",
+        "email": u.email or "",
         "contactNumber": st.contact_number or "",
-        "avatarInitials": u.avatar_initials,
+        "avatarInitials": u.avatar_initials or "ST",
         "gradeLevel": st.grade_level or "Grade 10",
         "section": st.section or "Einstein",
-        "academicYear": st.academic_year or "2025-2026",
-        "school": "University of Nueva Caceres",
+        "academicYear": academic_year,
+        "school": st.school or "University of Nueva Caceres",
         "adviser": st.adviser or "Assigned Class Adviser",
         "guardianName": st.guardian_name or f"Parent / Guardian of {first_name}",
         "guardianContact": st.guardian_contact or "",
@@ -133,15 +140,51 @@ def _build_default_student_record(u: User, st: Student) -> Dict[str, Any]:
     }
 
 
+def _merge_student_record(u: User, st: Student, existing: Dict[str, Any]) -> Dict[str, Any]:
+    """Merge an existing workspace student dict over safe defaults without mutating in place."""
+    defaults = _build_default_student_record(u, st)
+    merged: Dict[str, Any] = {**defaults, **existing}
+
+    # Authoritative identity fields come from PostgreSQL User/Student tables
+    merged["id"] = st.student_number
+    merged["userId"] = u.id
+    merged["studentId"] = st.student_number
+    merged["fullName"] = u.full_name or merged["fullName"]
+    merged["email"] = u.email or merged["email"]
+    merged["avatarInitials"] = u.avatar_initials or merged["avatarInitials"]
+    merged["section"] = st.section or merged.get("section") or "Einstein"
+    merged["adviser"] = merged.get("adviser") or st.adviser or "Assigned Class Adviser"
+    merged["school"] = merged.get("school") or st.school or "University of Nueva Caceres"
+
+    # Guard required collection/object fields against null or incomplete stored payloads
+    if not isinstance(merged.get("academics"), list) or len(merged["academics"]) == 0:
+        merged["academics"] = defaults["academics"]
+    if not isinstance(merged.get("draft"), dict):
+        merged["draft"] = defaults["draft"]
+    if not isinstance(merged.get("counselorNotes"), list):
+        merged["counselorNotes"] = []
+    if not isinstance(merged.get("history"), list):
+        merged["history"] = []
+    if not isinstance(merged.get("notifications"), list):
+        merged["notifications"] = []
+
+    return merged
+
+
 @router.get("/state")
 def get_workspace_state(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     db_users = db.query(User).order_by(User.created_at.desc()).all()
-    all_users = [_serialize_db_user(db, u) for u in db_users]
+    students_by_user_id: Dict[str, Student] = {
+        st.user_id: st for st in db.query(Student).all()
+    }
+    all_users = [
+        _serialize_db_user(u, students_by_user_id.get(u.id)) for u in db_users
+    ]
 
-    raw_students: List[Dict[str, Any]] = _read_bucket(db, BUCKET_KEY_MAP["students"], [])
+    raw_students = _read_list_bucket(db, BUCKET_KEY_MAP["students"])
     by_user_id = {s.get("userId"): s for s in raw_students if isinstance(s, dict)}
     by_student_id = {s.get("studentId"): s for s in raw_students if isinstance(s, dict)}
 
@@ -150,19 +193,12 @@ def get_workspace_state(
     for u in db_users:
         if u.role != "student":
             continue
-        st = db.query(Student).filter(Student.user_id == u.id).first()
+        st = students_by_user_id.get(u.id)
         if st is None:
             continue
         existing = by_user_id.get(u.id) or by_student_id.get(st.student_number)
         if existing:
-            # Keep identity fields synced with authoritative PostgreSQL User/Student tables
-            existing["userId"] = u.id
-            existing["studentId"] = st.student_number
-            existing["fullName"] = u.full_name
-            existing["email"] = u.email
-            existing["avatarInitials"] = u.avatar_initials
-            existing["section"] = st.section or existing.get("section", "Einstein")
-            hydrated_students.append(existing)
+            hydrated_students.append(_merge_student_record(u, st, existing))
         else:
             hydrated_students.append(_build_default_student_record(u, st))
             dirty_students = True
@@ -170,11 +206,15 @@ def get_workspace_state(
     if dirty_students:
         _write_bucket(db, BUCKET_KEY_MAP["students"], hydrated_students)
 
-    aptitude_questions = _read_bucket(db, BUCKET_KEY_MAP["aptitude_questions"], [])
-    interest_questions = _read_bucket(db, BUCKET_KEY_MAP["interest_questions"], None)
-    schedules = _read_bucket(db, BUCKET_KEY_MAP["schedules"], [])
-    activity_logs = _read_bucket(db, BUCKET_KEY_MAP["activity_logs"], [])
-    settings = _read_bucket(db, BUCKET_KEY_MAP["settings"], None)
+    aptitude_questions = _read_list_bucket(db, BUCKET_KEY_MAP["aptitude_questions"])
+    interest_questions_raw = _read_bucket(db, BUCKET_KEY_MAP["interest_questions"], None)
+    interest_questions = (
+        list(interest_questions_raw) if isinstance(interest_questions_raw, list) else None
+    )
+    schedules = _read_list_bucket(db, BUCKET_KEY_MAP["schedules"])
+    activity_logs = _read_list_bucket(db, BUCKET_KEY_MAP["activity_logs"])
+    settings_raw = _read_bucket(db, BUCKET_KEY_MAP["settings"], None)
+    settings = settings_raw if isinstance(settings_raw, dict) else None
 
     if current_user.role == "student":
         own_users = [u for u in all_users if u["id"] == current_user.id]
@@ -235,9 +275,8 @@ def sync_workspace_bucket(
 
     if bucket == "activity_logs":
         logs = payload if isinstance(payload, list) else []
-        existing = _read_bucket(db, BUCKET_KEY_MAP["activity_logs"], [])
+        existing = _read_list_bucket(db, BUCKET_KEY_MAP["activity_logs"])
         if current_user.role == "student":
-            # Students only prepend their own newly added log entries without erasing cohort logs
             existing_ids = {item.get("id") for item in existing if isinstance(item, dict)}
             new_entries = [item for item in logs if isinstance(item, dict) and item.get("id") not in existing_ids]
             merged = (new_entries + existing)[:250]
@@ -246,13 +285,11 @@ def sync_workspace_bucket(
             _write_bucket(db, BUCKET_KEY_MAP["activity_logs"], logs[:250])
         return {"ok": True, "bucket": bucket}
 
-    # bucket == "students"
     if not isinstance(payload, list):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Students payload must be a list.")
 
     if current_user.role == "student":
-        # Merge ONLY the current student's record into PostgreSQL cohort
-        existing_all: List[Dict[str, Any]] = _read_bucket(db, BUCKET_KEY_MAP["students"], [])
+        existing_all = _read_list_bucket(db, BUCKET_KEY_MAP["students"])
         own_incoming = next(
             (s for s in payload if isinstance(s, dict) and s.get("userId") == current_user.id),
             None,
@@ -284,7 +321,6 @@ def reset_workspace(
     current_user: User = Depends(require_roles("admin")),
     db: Session = Depends(get_db),
 ):
-    # Remove all non-admin users from PostgreSQL (keeping active admin account intact)
     non_admins = db.query(User).filter(User.id != current_user.id, User.role != "admin").all()
     for u in non_admins:
         db.delete(u)
