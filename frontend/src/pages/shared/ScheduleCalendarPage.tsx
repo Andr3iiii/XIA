@@ -91,6 +91,7 @@ export const ScheduleCalendarPage: React.FC = () => {
   const [inviteStudentIds, setInviteStudentIds] = useState<string[]>([]);
   const [inviteSearch, setInviteSearch] = useState('');
   const [inviteLetterModalOpen, setInviteLetterModalOpen] = useState(false);
+  const [letterModalEvent, setLetterModalEvent] = useState<ScheduleEvent | null>(null);
 
   const sections = useMemo(() => {
     const set = new Set(students.map((s) => s.section));
@@ -240,7 +241,7 @@ export const ScheduleCalendarPage: React.FC = () => {
     setter(list.includes(id) ? list.filter((x) => x !== id) : [...list, id]);
   };
 
-  const renderEventCard = (ev: ScheduleEvent) => {
+  const renderEventCard = (ev: ScheduleEvent, showDate = false) => {
     const isExam = ev.type === 'exam';
     const badge = getStatusBadgeProps(ev);
     const status = getScheduleWindowStatus(ev);
@@ -248,102 +249,139 @@ export const ScheduleCalendarPage: React.FC = () => {
     return (
       <div
         key={ev.id}
-        className={`rounded-lg border p-4 space-y-2.5 ${
-          isExam
-            ? 'border-red-200 bg-red-50/40'
-            : 'border-amber-200 bg-amber-50/50'
+        className={`h-full flex flex-col justify-between rounded-xl border border-neutral-200 border-l-4 bg-white p-4 shadow-xs ${
+          isExam ? 'border-l-red-700' : 'border-l-amber-500'
         }`}
       >
-        <div className="flex items-start justify-between gap-2">
-          <div className="space-y-1 min-w-0">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <StatusBadge
-                label={isExam ? 'Exam Schedule' : '1-on-1 Interview'}
-                tone={isExam ? 'primary' : 'warning'}
-              />
-              <StatusBadge label={badge.label} tone={badge.tone} />
+        <div className="space-y-3">
+          {/* Card Top Row: Badges + Date + Delete */}
+          <div className="flex items-start justify-between gap-2">
+            <div className="space-y-1.5 min-w-0">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <StatusBadge
+                  label={isExam ? 'Exam Schedule' : '1-on-1 Interview'}
+                  tone={isExam ? 'primary' : 'warning'}
+                />
+                <StatusBadge label={badge.label} tone={badge.tone} />
+              </div>
+              <h4 className="text-sm font-semibold text-neutral-900 leading-snug">
+                {ev.title}
+              </h4>
             </div>
-            <h4 className="text-sm font-semibold text-neutral-900 leading-snug">
-              {ev.title}
-            </h4>
+
+            <div className="flex items-center gap-2 shrink-0">
+              {showDate && (
+                <span className="rounded-md border border-neutral-200 bg-neutral-50 px-2.5 py-1 text-[11px] font-semibold text-neutral-700 whitespace-nowrap">
+                  {formatReadableDate(ev.date)}
+                </span>
+              )}
+              {canManage && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    deleteScheduleEvent(ev.id, user?.fullName ?? 'Counselor', user?.role);
+                    notify('Schedule removed', { variant: 'info' });
+                  }}
+                  title="Cancel schedule"
+                  className="rounded-md border border-neutral-200 bg-white p-1.5 text-neutral-500 hover:border-red-300 hover:text-red-700 transition-colors"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
           </div>
 
-          {canManage && (
-            <button
-              type="button"
-              onClick={() => {
-                deleteScheduleEvent(ev.id, user?.fullName ?? 'Counselor', user?.role);
-                notify('Schedule removed', { variant: 'info' });
-              }}
-              title="Cancel schedule"
-              className="rounded-md border border-neutral-200 bg-white p-1.5 text-neutral-500 hover:border-red-300 hover:text-red-700 transition-colors"
-            >
-              <Trash2 className="h-3.5 w-3.5" />
-            </button>
+          {/* Uniform Metadata Block */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 rounded-lg border border-neutral-100 bg-neutral-50/70 px-3 py-2.5 text-xs text-neutral-700">
+            <div className="flex items-center gap-1.5">
+              <Clock className="h-3.5 w-3.5 text-neutral-400 shrink-0" />
+              <span className="font-medium tabular-nums">
+                {formatTime12h(ev.startTime)} – {formatTime12h(ev.endTime)}
+              </span>
+            </div>
+            <div className="flex items-center gap-1.5 min-w-0">
+              <MapPin className="h-3.5 w-3.5 text-neutral-400 shrink-0" />
+              <span className="truncate">{ev.venue}</span>
+            </div>
+            <div className="flex items-center gap-1.5 sm:col-span-2">
+              <Users className="h-3.5 w-3.5 text-neutral-400 shrink-0" />
+              <span className="truncate">
+                {ev.targetMode === 'section'
+                  ? ev.targetSection === 'ALL'
+                    ? `Batch: All Grade 10 Sections (${ev.targetStudentIds.length} students)`
+                    : `Batch: Section ${ev.targetSection} (${ev.targetStudentIds.length} students)`
+                  : ev.targetStudentNames.length <= 3
+                    ? `Student(s): ${ev.targetStudentNames.join(', ')}`
+                    : `Individual (${ev.targetStudentNames.length} students): ${ev.targetStudentNames
+                        .slice(0, 2)
+                        .join(', ')} +${ev.targetStudentNames.length - 2} more`}
+              </span>
+            </div>
+          </div>
+
+          {/* Compact Body Details (keeps all cards uniform height) */}
+          {isExam && (
+            <div className="space-y-1">
+              <p className="text-xs font-medium text-red-800">
+                Assessments: {formatAssessmentLabel(ev.assessmentType)}
+              </p>
+              {ev.notes && (
+                <p className="text-xs text-neutral-600 line-clamp-2 leading-relaxed">{ev.notes}</p>
+              )}
+            </div>
+          )}
+
+          {!isExam && ev.invitationLetter && (
+            <div className="rounded-md border border-neutral-200/80 bg-neutral-50/60 px-3 py-2 text-xs text-neutral-600 line-clamp-2 leading-relaxed">
+              {ev.invitationLetter}
+            </div>
           )}
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-xs text-neutral-700">
-          <div className="flex items-center gap-1.5">
-            <Clock className="h-3.5 w-3.5 text-neutral-500 shrink-0" />
-            <span className="font-medium tabular-nums">
-              {formatTime12h(ev.startTime)} – {formatTime12h(ev.endTime)}
+        {/* Aligned Card Footer */}
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-neutral-100 pt-3">
+          {user?.role === 'student' && isExam && status === 'active' ? (
+            <div className="flex flex-wrap items-center gap-2">
+              {(ev.assessmentType === 'aptitude' || ev.assessmentType === 'both') &&
+                (currentStudent?.aptitudeStatus === 'completed' ? (
+                  <StatusBadge label="Aptitude Submitted" tone="success" />
+                ) : (
+                  <Button size="sm" onClick={() => navigate('/student/aptitude')}>
+                    Open Aptitude Assessment
+                  </Button>
+                ))}
+              {(ev.assessmentType === 'interest' || ev.assessmentType === 'both') &&
+                (currentStudent?.interestStatus === 'completed' ? (
+                  <StatusBadge label="Career Interest Submitted" tone="success" />
+                ) : (
+                  <Button
+                    size="sm"
+                    variant="outlined"
+                    onClick={() => navigate('/student/interest')}
+                  >
+                    Open Career Interest
+                  </Button>
+                ))}
+            </div>
+          ) : !isExam && ev.invitationLetter ? (
+            <button
+              type="button"
+              onClick={() => setLetterModalEvent(ev)}
+              className="inline-flex items-center gap-1.5 rounded-md border border-neutral-200 bg-white px-2.5 py-1 text-xs font-medium text-neutral-700 hover:border-red-300 hover:bg-red-50 hover:text-red-800 transition-colors"
+            >
+              <Mail className="h-3.5 w-3.5" />
+              Read Full Letter
+            </button>
+          ) : (
+            <span className="text-[11px] text-neutral-400">
+              {isExam ? 'Scheduled exam session' : '1-on-1 guidance session'}
             </span>
-          </div>
-          <div className="flex items-center gap-1.5">
-            <MapPin className="h-3.5 w-3.5 text-neutral-500 shrink-0" />
-            <span className="truncate">{ev.venue}</span>
-          </div>
-          <div className="flex items-center gap-1.5 sm:col-span-2">
-            <Users className="h-3.5 w-3.5 text-neutral-500 shrink-0" />
-            <span>
-              {ev.targetMode === 'section'
-                ? ev.targetSection === 'ALL'
-                  ? `Batch: All Grade 10 Sections (${ev.targetStudentIds.length} students)`
-                  : `Batch: Section ${ev.targetSection} (${ev.targetStudentIds.length} students)`
-                : ev.targetStudentNames.length <= 3
-                  ? `Student(s): ${ev.targetStudentNames.join(', ')}`
-                  : `Individual (${ev.targetStudentNames.length} students): ${ev.targetStudentNames
-                      .slice(0, 2)
-                      .join(', ')} +${ev.targetStudentNames.length - 2} more`}
-            </span>
-          </div>
+          )}
+
+          <span className="text-[11px] text-neutral-400 truncate">
+            By {ev.createdBy}
+          </span>
         </div>
-
-        {isExam && (
-          <p className="text-xs font-medium text-red-800">
-            Unlocked Assessments: {formatAssessmentLabel(ev.assessmentType)}
-          </p>
-        )}
-
-        {ev.invitationLetter && (
-          <div className="rounded-md border border-amber-200/80 bg-white px-3 py-2 text-xs text-neutral-700 whitespace-pre-line leading-relaxed">
-            {ev.invitationLetter}
-          </div>
-        )}
-
-        {ev.notes && (
-          <p className="text-xs text-neutral-600">{ev.notes}</p>
-        )}
-
-        {user?.role === 'student' && isExam && status === 'active' && (
-          <div className="flex flex-wrap gap-2 pt-1">
-            {(ev.assessmentType === 'aptitude' || ev.assessmentType === 'both') && (
-              <Button size="sm" onClick={() => navigate('/student/aptitude')}>
-                Open Aptitude Assessment
-              </Button>
-            )}
-            {(ev.assessmentType === 'interest' || ev.assessmentType === 'both') && (
-              <Button
-                size="sm"
-                variant="outlined"
-                onClick={() => navigate('/student/interest')}
-              >
-                Open Career Interest
-              </Button>
-            )}
-          </div>
-        )}
       </div>
     );
   };
@@ -367,7 +405,7 @@ export const ScheduleCalendarPage: React.FC = () => {
                 startDecorator={<Mail className="h-3.5 w-3.5" />}
                 onClick={() => setInvitePickerOpen(true)}
               >
-                Schedule 1-on-1 Interview
+                Send 1-on-1 Invitation
               </Button>
               <Button
                 size="sm"
@@ -570,12 +608,14 @@ export const ScheduleCalendarPage: React.FC = () => {
                 </p>
                 {canManage && (
                   <p className="text-[11px] text-neutral-400">
-                    Click &ldquo;Schedule Exam&rdquo; or &ldquo;Schedule 1-on-1 Interview&rdquo; above to add one.
+                    Click &ldquo;Schedule Exam&rdquo; or &ldquo;Send 1-on-1 Invitation&rdquo; above to add one.
                   </p>
                 )}
               </div>
             ) : (
-              <div className="space-y-3">{selectedDayEvents.map(renderEventCard)}</div>
+              <div className="space-y-3">
+                {selectedDayEvents.map((ev) => renderEventCard(ev, false))}
+              </div>
             )}
           </SectionCard>
         </div>
@@ -590,20 +630,13 @@ export const ScheduleCalendarPage: React.FC = () => {
               title="No schedules created yet"
               description={
                 canManage
-                  ? 'Use Schedule Exam (by individual student or section batch) or Schedule 1-on-1 Interview to create your first schedule.'
+                  ? 'Use Schedule Exam (by individual student or section batch) or Send 1-on-1 Invitation to create your first schedule.'
                   : 'Your Guidance Counselor has not assigned an exam or 1-on-1 interview schedule for you yet.'
               }
             />
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {visibleSchedules.map((ev) => (
-                <div key={ev.id} className="space-y-1.5">
-                  <p className="text-xs font-semibold text-neutral-500">
-                    {formatReadableDate(ev.date)}
-                  </p>
-                  {renderEventCard(ev)}
-                </div>
-              ))}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-stretch">
+              {visibleSchedules.map((ev) => renderEventCard(ev, true))}
             </div>
           )}
         </SectionCard>
@@ -965,6 +998,54 @@ export const ScheduleCalendarPage: React.FC = () => {
         }}
         targetStudents={resolvedInviteTargets}
       />
+
+      {/* Full Invitation Letter Viewer Modal */}
+      <Modal
+        open={Boolean(letterModalEvent)}
+        onClose={(_e, reason) => {
+          if (reason === 'backdropClick' || reason === 'escapeKeyDown') return;
+          setLetterModalEvent(null);
+        }}
+      >
+        <ModalDialog variant="outlined" sx={{ maxWidth: 560, width: '94%' }}>
+          <DialogTitle sx={{ fontSize: '1rem', fontWeight: 600 }}>
+            {letterModalEvent?.title ?? '1-on-1 Interview Invitation'}
+          </DialogTitle>
+          <DialogContent>
+            {letterModalEvent && (
+              <div className="space-y-3 pt-1">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 rounded-lg border border-neutral-200 bg-neutral-50 px-3 py-2.5 text-xs">
+                  <div>
+                    <p className="text-[10px] font-semibold uppercase text-neutral-400">Date</p>
+                    <p className="font-semibold text-neutral-800">
+                      {formatReadableDate(letterModalEvent.date)}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-[10px] font-semibold uppercase text-neutral-400">Time</p>
+                    <p className="font-semibold text-neutral-800">
+                      {formatTime12h(letterModalEvent.startTime)} –{' '}
+                      {formatTime12h(letterModalEvent.endTime)}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-[10px] font-semibold uppercase text-neutral-400">Venue</p>
+                    <p className="font-semibold text-neutral-800">{letterModalEvent.venue}</p>
+                  </div>
+                </div>
+                <div className="rounded-lg border border-neutral-200 bg-white p-4 text-xs sm:text-sm text-neutral-700 whitespace-pre-line leading-relaxed">
+                  {letterModalEvent.invitationLetter}
+                </div>
+              </div>
+            )}
+          </DialogContent>
+          <DialogActions>
+            <Button size="sm" onClick={() => setLetterModalEvent(null)}>
+              Back
+            </Button>
+          </DialogActions>
+        </ModalDialog>
+      </Modal>
     </div>
   );
 };

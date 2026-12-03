@@ -9,10 +9,10 @@ import {
   Tooltip,
   ReferenceLine,
   Cell,
+  LabelList,
 } from 'recharts';
-import { ArrowDownRight, ArrowUpRight, Info, Minus } from 'lucide-react';
+import { ArrowDownRight, ArrowUpRight } from 'lucide-react';
 import type { StrandRecommendationItem } from '@/types';
-import { StatusBadge } from '@/components/ui/StatusBadge';
 import { CHART_COLORS } from '@/styles/theme';
 
 interface MockShapExplainabilityPanelProps {
@@ -22,10 +22,11 @@ interface MockShapExplainabilityPanelProps {
 
 export const MockShapExplainabilityPanel: React.FC<MockShapExplainabilityPanelProps> = ({
   recommendation,
-  disclaimer = 'Simulated explanation — actual SHAP analysis will be integrated in Phase 4.',
+  disclaimer = 'Demo prototype weights — SHAP explainability integrates with the ML model in Phase 4.',
 }) => {
-  const chartData = recommendation.factors.map((f) => ({
-    name: f.featureName,
+  const chartData = recommendation.factors.slice(0, 7).map((f) => ({
+    name: f.featureName.length > 24 ? `${f.featureName.slice(0, 23)}…` : f.featureName,
+    fullName: f.featureName,
     contribution: f.contribution,
     value: f.featureValue,
     direction: f.direction,
@@ -33,177 +34,188 @@ export const MockShapExplainabilityPanel: React.FC<MockShapExplainabilityPanelPr
 
   const maxAbs = Math.max(
     4,
-    ...recommendation.factors.map((f) => Math.abs(f.contribution))
+    ...chartData.map((f) => Math.abs(f.contribution))
   );
-  const domainLimit = Math.ceil(maxAbs + 1.5);
+  const domainLimit = Math.ceil(maxAbs + 2.5);
 
-  const positiveFactors = recommendation.factors.filter((f) => f.direction === 'positive');
-  const negativeOrNeutral = recommendation.factors.filter((f) => f.direction !== 'positive');
+  const positiveFactors = recommendation.factors
+    .filter((f) => f.direction === 'positive')
+    .slice(0, 4);
+  const loweringFactors = recommendation.factors
+    .filter((f) => f.direction === 'negative')
+    .slice(0, 3);
 
   return (
-    <div className="space-y-5">
-      {/* Disclaimer strip */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50/70 px-3.5 py-2.5 text-xs text-amber-950">
-        <div className="flex items-center gap-2">
-          <Info className="h-4 w-4 shrink-0 text-amber-600" />
-          <span className="font-medium">{disclaimer}</span>
-        </div>
-        <StatusBadge label="Rule-Based Demo Contribution" tone="warning" />
-      </div>
+    <div className="space-y-4">
+      {/* Main 2-Column Visual Breakdown */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
+        {/* Left: Diverging Factor Impact Chart */}
+        <div className="lg:col-span-7 rounded-xl border border-neutral-200 bg-white p-4 flex flex-col justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-2">
+            <p className="text-xs font-semibold text-neutral-800">
+              Factor Impact on {recommendation.shortName} Fit
+            </p>
+            <div className="flex items-center gap-3 text-[11px] text-neutral-600">
+              <span className="inline-flex items-center gap-1.5">
+                <span className="h-2.5 w-2.5 rounded-xs bg-emerald-600" />
+                Supports Fit
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="h-2.5 w-2.5 rounded-xs bg-rose-600" />
+                Lowers Fit
+              </span>
+            </div>
+          </div>
 
-      {/* Summary rationale */}
-      <div className="rounded-lg border border-neutral-200 bg-neutral-50/80 p-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="text-sm font-semibold text-neutral-900">
-            Prototype Contribution Breakdown — {recommendation.strandName} ({recommendation.shortName})
-          </h3>
-          <span className="font-mono text-xs font-semibold text-red-700 tabular-nums">
-            Demo Alignment: {recommendation.demoAlignmentScore} / 100
-          </span>
-        </div>
-        <p className="mt-1.5 text-xs sm:text-sm text-neutral-600 leading-relaxed">
-          {recommendation.summaryExplanation}
-        </p>
-      </div>
-
-      {/* Diverging Horizontal Bar Chart */}
-      <div>
-        <div className="mb-2 flex items-center justify-between text-xs text-neutral-500">
-          <span>Prototype Feature Contribution (Relative to Baseline)</span>
-          <div className="flex items-center gap-3">
-            <span className="inline-flex items-center gap-1">
-              <span className="h-2.5 w-2.5 rounded-sm bg-emerald-500" /> Positive factor
-            </span>
-            <span className="inline-flex items-center gap-1">
-              <span className="h-2.5 w-2.5 rounded-sm bg-rose-500" /> Negative / Lowering factor
-            </span>
+          <div className="h-64 w-full">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart
+                data={chartData}
+                layout="vertical"
+                margin={{ top: 6, right: 42, left: 6, bottom: 4 }}
+              >
+                <CartesianGrid strokeDasharray="3 3" stroke="#e4e4e7" horizontal={false} />
+                <XAxis
+                  type="number"
+                  domain={[-domainLimit, domainLimit]}
+                  tick={{ fill: '#71717a', fontSize: 11 }}
+                  tickFormatter={(v: number) => (v > 0 ? `+${v}` : `${v}`)}
+                />
+                <YAxis
+                  type="category"
+                  dataKey="name"
+                  width={156}
+                  axisLine={false}
+                  tickLine={false}
+                  tick={{ fill: '#27272a', fontSize: 11.5, fontWeight: 500 }}
+                />
+                <ReferenceLine x={0} stroke="#a1a1aa" strokeWidth={1.25} />
+                <Tooltip
+                  formatter={(val: number) => [
+                    `${val > 0 ? '+' : ''}${val} pts`,
+                    'Impact',
+                  ]}
+                  contentStyle={{
+                    borderRadius: '8px',
+                    border: '1px solid #e4e4e7',
+                    fontSize: '12px',
+                  }}
+                />
+                <Bar dataKey="contribution" radius={[3, 3, 3, 3]} barSize={18}>
+                  {chartData.map((entry) => (
+                    <Cell
+                      key={entry.fullName}
+                      fill={
+                        entry.direction === 'positive'
+                          ? CHART_COLORS.emerald
+                          : entry.direction === 'negative'
+                          ? CHART_COLORS.rose
+                          : '#a1a1aa'
+                      }
+                    />
+                  ))}
+                  <LabelList
+                    dataKey="contribution"
+                    position="right"
+                    formatter={(val: number) => (val > 0 ? `+${val}` : `${val}`)}
+                    style={{ fill: '#27272a', fontSize: 11, fontWeight: 600 }}
+                  />
+                </Bar>
+              </BarChart>
+            </ResponsiveContainer>
           </div>
         </div>
-        <div className="h-64 w-full">
-          <ResponsiveContainer width="100%" height="100%">
-            <BarChart
-              data={chartData}
-              layout="vertical"
-              margin={{ top: 8, right: 24, left: 16, bottom: 8 }}
-            >
-              <CartesianGrid strokeDasharray="3 3" stroke="#e4e4e7" horizontal={false} />
-              <XAxis
-                type="number"
-                domain={[-domainLimit, domainLimit]}
-                tick={{ fill: '#71717a', fontSize: 11 }}
-              />
-              <YAxis
-                type="category"
-                dataKey="name"
-                width={175}
-                tick={{ fill: '#3f3f46', fontSize: 11 }}
-              />
-              <ReferenceLine x={0} stroke="#71717a" strokeWidth={1.5} />
-              <Tooltip
-                formatter={(val: number) => [
-                  `${val > 0 ? '+' : ''}${val} pts (demo)`,
-                  'Prototype Contribution',
-                ]}
-                contentStyle={{
-                  borderRadius: '8px',
-                  border: '1px solid #e4e4e7',
-                  fontSize: '12px',
-                }}
-              />
-              <Bar dataKey="contribution" radius={[3, 3, 3, 3]} barSize={18}>
-                {chartData.map((entry) => (
-                  <Cell
-                    key={entry.name}
-                    fill={
-                      entry.direction === 'positive'
-                        ? CHART_COLORS.emerald
-                        : entry.direction === 'negative'
-                        ? CHART_COLORS.rose
-                        : CHART_COLORS.accent
-                    }
-                  />
-                ))}
-              </Bar>
-            </BarChart>
-          </ResponsiveContainer>
+
+        {/* Right: Concise Strand Match Card + Compact Key Drivers */}
+        <div className="lg:col-span-5 rounded-xl border border-neutral-200 bg-neutral-50/60 p-4 flex flex-col justify-between gap-4">
+          {/* Selected Strand Header */}
+          <div className="flex items-center justify-between gap-3 rounded-lg border border-red-200 bg-white px-3.5 py-3">
+            <div className="min-w-0">
+              <p className="text-[10px] font-semibold uppercase tracking-wider text-neutral-400">
+                Rank #{recommendation.rank} Strand
+              </p>
+              <p className="text-sm font-bold text-neutral-900 truncate">
+                {recommendation.shortName}
+              </p>
+              <p className="text-[11px] text-neutral-500 truncate">
+                {recommendation.strandName}
+              </p>
+            </div>
+            <div className="shrink-0 text-right">
+              <p className="font-mono text-xl font-bold text-red-700 tabular-nums">
+                {recommendation.demoAlignmentScore}%
+              </p>
+              <p className="text-[10px] font-medium text-neutral-500">Match Score</p>
+            </div>
+          </div>
+
+          {/* Compact Key Drivers Lists */}
+          <div className="space-y-3 flex-1">
+            <div>
+              <p className="mb-1.5 flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wider text-emerald-700">
+                <ArrowUpRight className="h-3.5 w-3.5" />
+                Top Strengths
+              </p>
+              {positiveFactors.length === 0 ? (
+                <p className="text-xs text-neutral-500">No strong positive drivers.</p>
+              ) : (
+                <div className="space-y-1.5">
+                  {positiveFactors.map((factor) => (
+                    <div
+                      key={factor.id}
+                      className="flex items-center justify-between gap-2 rounded-md border border-neutral-200/80 bg-white px-3 py-1.5 text-xs"
+                    >
+                      <span className="font-medium text-neutral-800 truncate">
+                        {factor.featureName}
+                      </span>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span className="font-mono text-[11px] text-neutral-500">
+                          {factor.featureValue}
+                        </span>
+                        <span className="rounded bg-emerald-50 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-emerald-700 tabular-nums">
+                          +{factor.contribution}
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {loweringFactors.length > 0 && (
+              <div>
+                <p className="mb-1.5 flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wider text-rose-700">
+                  <ArrowDownRight className="h-3.5 w-3.5" />
+                  Watch-Outs
+                </p>
+                <div className="space-y-1.5">
+                  {loweringFactors.map((factor) => (
+                    <div
+                      key={factor.id}
+                      className="flex items-center justify-between gap-2 rounded-md border border-neutral-200/80 bg-white px-3 py-1.5 text-xs"
+                    >
+                      <span className="font-medium text-neutral-800 truncate">
+                        {factor.featureName}
+                      </span>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span className="font-mono text-[11px] text-neutral-500">
+                          {factor.featureValue}
+                        </span>
+                        <span className="rounded bg-rose-50 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-rose-700 tabular-nums">
+                          {factor.contribution}
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
         </div>
       </div>
 
-      {/* Positive vs Negative/Less Influential Factor Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <div className="rounded-lg border border-neutral-200 p-4">
-          <h4 className="text-xs font-semibold uppercase tracking-wide text-red-700 mb-3 flex items-center gap-1.5">
-            <ArrowUpRight className="h-4 w-4" />
-            Positive Contributing Demo Factors ({positiveFactors.length})
-          </h4>
-          {positiveFactors.length === 0 ? (
-            <p className="text-xs text-neutral-500">
-              No factors exceeded the prototype baseline for this strand.
-            </p>
-          ) : (
-            <ul className="space-y-3">
-              {positiveFactors.map((factor) => (
-                <li
-                  key={factor.id}
-                  className="border-b border-neutral-100 pb-2.5 last:border-b-0 last:pb-0"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-semibold text-neutral-900">
-                      {factor.featureName}
-                    </span>
-                    <span className="font-mono text-xs font-semibold text-red-700 tabular-nums">
-                      +{factor.contribution}
-                    </span>
-                  </div>
-                  <div className="mt-0.5 flex items-center gap-2 text-[11px] text-neutral-500">
-                    <span>{factor.category}</span>
-                    <span>•</span>
-                    <span className="font-mono">Value: {factor.featureValue}</span>
-                  </div>
-                  <p className="mt-1 text-xs text-neutral-600">{factor.rationale}</p>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-
-        <div className="rounded-lg border border-neutral-200 p-4">
-          <h4 className="text-xs font-semibold uppercase tracking-wide text-neutral-600 mb-3 flex items-center gap-1.5">
-            <ArrowDownRight className="h-4 w-4 text-neutral-500" />
-            Negative or Less Influential Factors ({negativeOrNeutral.length})
-          </h4>
-          {negativeOrNeutral.length === 0 ? (
-            <p className="text-xs text-neutral-500">
-              All evaluated demo factors contributed positively to this strand.
-            </p>
-          ) : (
-            <ul className="space-y-3">
-              {negativeOrNeutral.map((factor) => (
-                <li
-                  key={factor.id}
-                  className="border-b border-neutral-100 pb-2.5 last:border-b-0 last:pb-0"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-semibold text-neutral-900">
-                      {factor.featureName}
-                    </span>
-                    <span className="font-mono text-xs font-semibold tabular-nums inline-flex items-center gap-0.5 text-neutral-600">
-                      {factor.direction === 'neutral' && <Minus className="h-3 w-3" />}
-                      {factor.contribution > 0 ? `+${factor.contribution}` : factor.contribution}
-                    </span>
-                  </div>
-                  <div className="mt-0.5 flex items-center gap-2 text-[11px] text-neutral-500">
-                    <span>{factor.category}</span>
-                    <span>•</span>
-                    <span className="font-mono">Value: {factor.featureValue}</span>
-                  </div>
-                  <p className="mt-1 text-xs text-neutral-600">{factor.rationale}</p>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-      </div>
+      {/* Subtle 1-Line Footnote */}
+      <p className="text-[11px] text-neutral-400">{disclaimer}</p>
     </div>
   );
 };

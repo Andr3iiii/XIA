@@ -298,11 +298,11 @@ export const BotTesterPage: React.FC = () => {
             <thead>
               <tr className="border-b border-neutral-200 bg-neutral-50 text-[11px] font-semibold uppercase tracking-wider text-neutral-500">
                 <th className="w-[22%] px-5 py-3.5">Bot Account &amp; Credentials</th>
-                <th className="w-[24%] px-4 py-3.5">Grade 10 Persona</th>
+                <th className="w-[21%] px-4 py-3.5">Grade 10 Persona</th>
                 <th className="w-[12%] px-4 py-3.5">Status</th>
                 <th className="w-[11%] px-4 py-3.5 text-right">Exam Score</th>
                 <th className="w-[15%] px-4 py-3.5">Top Demo Strand</th>
-                <th className="w-[16%] px-5 py-3.5 text-right">Actions</th>
+                <th className="w-[19%] px-5 py-3.5 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-neutral-100 text-sm">
@@ -366,9 +366,9 @@ export const BotTesterPage: React.FC = () => {
                         <button
                           type="button"
                           onClick={() => record && setInspectBot(record)}
-                          className="rounded-md border border-neutral-200 bg-white px-2.5 py-1.5 text-xs font-medium text-neutral-700 hover:bg-neutral-50"
+                          className="whitespace-nowrap rounded-md border border-neutral-200 bg-white px-2.5 py-1.5 text-xs font-medium text-neutral-700 hover:border-red-300 hover:bg-red-50 hover:text-red-800 transition-colors"
                         >
-                          Profile
+                          View Profile
                         </button>
                         <Button
                           size="sm"

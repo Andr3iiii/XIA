@@ -1,15 +1,14 @@
 import React from 'react';
 import { Outlet } from 'react-router-dom';
 import {
+  Award,
   BrainCircuit,
   CalendarDays,
   ClipboardCheck,
   FileBarChart2,
   LayoutDashboard,
   ListChecks,
-  MessageSquareText,
   Settings,
-  Sparkles,
   Users,
 } from 'lucide-react';
 import { PortalShell, type NavGroup } from '@/components/layout/PortalShell';
@@ -32,8 +31,7 @@ const COUNSELOR_NAV_GROUPS: NavGroup[] = [
     items: [
       { label: 'Student Directory', to: '/counselor/students', icon: <Users className="h-4 w-4" /> },
       { label: 'Student Assessments', to: '/counselor/assessments', icon: <ClipboardCheck className="h-4 w-4" /> },
-      { label: 'Recommendation Results', to: '/counselor/recommendations', icon: <Sparkles className="h-4 w-4" /> },
-      { label: 'Counseling Reviews', to: '/counselor/reviews', icon: <MessageSquareText className="h-4 w-4" /> },
+      { label: 'Recommendation Results', to: '/counselor/recommendations', icon: <Award className="h-4 w-4" /> },
     ],
   },
   {

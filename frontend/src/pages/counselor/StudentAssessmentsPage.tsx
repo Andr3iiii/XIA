@@ -92,7 +92,7 @@ export const StudentAssessmentsPage: React.FC = () => {
             >
               {uninvitedCompletedStudents.length > 0
                 ? `Send 1-on-1 Invitations (${uninvitedCompletedStudents.length})`
-                : `Re-Invite Completed (${completedStudents.length})`}
+                : `Resend 1-on-1 Invitations (${completedStudents.length})`}
             </Button>
           </div>
         }
@@ -148,12 +148,12 @@ export const StudentAssessmentsPage: React.FC = () => {
             <table className="w-full table-fixed text-left border-collapse">
               <thead>
                 <tr className="border-b border-neutral-200 bg-neutral-50 text-[11px] font-semibold uppercase tracking-wider text-neutral-500">
-                  <th className="w-[24%] px-5 py-3.5">Student</th>
-                  <th className="w-[14%] px-4 py-3.5">Aptitude</th>
-                  <th className="w-[9%] px-4 py-3.5 text-right">Score</th>
-                  <th className="w-[19%] px-4 py-3.5">Top Interest Domain</th>
-                  <th className="w-[15%] px-4 py-3.5">Invitation Status</th>
-                  <th className="w-[19%] px-5 py-3.5 text-right">Actions</th>
+                  <th className="w-[22%] px-5 py-3.5">Student</th>
+                  <th className="w-[12%] px-4 py-3.5">Aptitude</th>
+                  <th className="w-[8%] px-4 py-3.5 text-right">Score</th>
+                  <th className="w-[18%] px-4 py-3.5">Top Interest Domain</th>
+                  <th className="w-[14%] px-4 py-3.5">Invitation Status</th>
+                  <th className="w-[26%] px-5 py-3.5 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-neutral-100 text-sm">
@@ -207,20 +207,22 @@ export const StudentAssessmentsPage: React.FC = () => {
                         )}
                       </td>
                       <td className="px-5 py-3.5">
-                        <div className="flex items-center justify-end gap-1.5">
+                        <div className="flex items-center justify-end gap-2">
                           <Link
                             to={`/counselor/students/${s.studentId}`}
-                            className="inline-flex items-center rounded-md border border-neutral-200 bg-white px-2.5 py-1 text-xs font-medium text-neutral-700 hover:border-red-300 hover:bg-red-50 hover:text-red-800 transition-colors"
+                            className="inline-flex items-center whitespace-nowrap rounded-md border border-neutral-200 bg-white px-2.5 py-1.5 text-xs font-medium text-neutral-700 hover:border-red-300 hover:bg-red-50 hover:text-red-800 transition-colors"
                           >
-                            Inspect
+                            View Profile
                           </Link>
-                          <button
-                            type="button"
+                          <Button
+                            size="sm"
+                            variant={invited ? 'outlined' : 'solid'}
+                            color={invited ? 'neutral' : 'primary'}
                             onClick={() => handleInviteStudent(s)}
-                            className="inline-flex items-center rounded-md border border-red-200 bg-red-50 px-2.5 py-1 text-xs font-medium text-red-700 hover:bg-red-700 hover:text-white transition-colors"
+                            sx={{ whiteSpace: 'nowrap' }}
                           >
-                            {invited ? 'Re-Invite' : 'Invite'}
-                          </button>
+                            {invited ? 'Resend Invitation' : 'Send Invitation'}
+                          </Button>
                         </div>
                       </td>
                     </tr>

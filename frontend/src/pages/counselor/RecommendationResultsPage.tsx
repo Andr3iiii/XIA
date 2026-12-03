@@ -74,8 +74,8 @@ export const RecommendationResultsPage: React.FC = () => {
             onClick={handleBulkInvite}
           >
             {uninvitedInView.length > 0
-              ? `Invite All Uninvited (${uninvitedInView.length})`
-              : `Re-Invite All (${records.length})`}
+              ? `Send 1-on-1 Invitations (${uninvitedInView.length})`
+              : `Resend 1-on-1 Invitations (${records.length})`}
           </Button>
         }
       />
@@ -126,11 +126,11 @@ export const RecommendationResultsPage: React.FC = () => {
             <table className="w-full table-fixed text-left border-collapse">
               <thead>
                 <tr className="border-b border-neutral-200 bg-neutral-50 text-[11px] font-semibold uppercase tracking-wider text-neutral-500">
-                  <th className="w-[24%] px-5 py-3.5">Student</th>
-                  <th className="w-[18%] px-4 py-3.5">Rank #1 Strand</th>
+                  <th className="w-[23%] px-5 py-3.5">Student</th>
+                  <th className="w-[17%] px-4 py-3.5">Rank #1 Strand</th>
                   <th className="w-[16%] px-4 py-3.5">Alternative (#2)</th>
                   <th className="w-[16%] px-4 py-3.5">Invitation Status</th>
-                  <th className="w-[26%] px-5 py-3.5 text-right">Actions</th>
+                  <th className="w-[28%] px-5 py-3.5 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-neutral-100 text-sm">
@@ -172,17 +172,18 @@ export const RecommendationResultsPage: React.FC = () => {
                         <div className="flex items-center justify-end gap-2">
                           <Link
                             to={`/counselor/students/${student.studentId}`}
-                            className="inline-flex items-center rounded-md border border-neutral-200 bg-white px-2.5 py-1.5 text-xs font-medium text-neutral-700 hover:border-red-300 hover:bg-red-50 hover:text-red-800 transition-colors"
+                            className="inline-flex items-center whitespace-nowrap rounded-md border border-neutral-200 bg-white px-2.5 py-1.5 text-xs font-medium text-neutral-700 hover:border-red-300 hover:bg-red-50 hover:text-red-800 transition-colors"
                           >
-                            Inspect
+                            View Profile
                           </Link>
                           <Button
                             size="sm"
                             variant={alreadyInvited ? 'outlined' : 'solid'}
                             color={alreadyInvited ? 'neutral' : 'primary'}
                             onClick={() => handleSingleInvite(student)}
+                            sx={{ whiteSpace: 'nowrap' }}
                           >
-                            {alreadyInvited ? 'Re-Invite' : 'Send Invitation'}
+                            {alreadyInvited ? 'Resend Invitation' : 'Send Invitation'}
                           </Button>
                         </div>
                       </td>

@@ -10,7 +10,6 @@ import {
   Compass,
   Lock,
   MapPin,
-  RotateCcw,
   Save,
   Send,
 } from 'lucide-react';
@@ -83,7 +82,9 @@ export const CareerInterestAssessmentPage: React.FC = () => {
 
   if (!student) return null;
 
-  const isLockedOut = stage !== 'completed' && !examAccess.canTake;
+  const isCompleted = student.interestStatus === 'completed' || Boolean(student.interestResult);
+  const effectiveStage: Stage = isCompleted ? 'completed' : stage;
+  const isLockedOut = !isCompleted && !examAccess.canTake;
 
   const totalCount = activeQuestions.length;
   const answeredCount = activeQuestions.filter((q) => responses[q.id] !== undefined).length;
@@ -114,12 +115,14 @@ export const CareerInterestAssessmentPage: React.FC = () => {
   const currentGroup = groupedDomains[Math.min(pageIndex, groupedDomains.length - 1)];
 
   const handleSelectRating = (questionId: string, rating: number) => {
+    if (isCompleted) return;
     const next = { ...responses, [questionId]: rating };
     setResponses(next);
     saveInterestDraft(student.studentId, next, pageIndex);
   };
 
   const handleSaveDraft = () => {
+    if (isCompleted) return;
     saveInterestDraft(student.studentId, responses, pageIndex);
     notify('Career interest progress saved', {
       description: `${answeredCount} of ${totalCount} statements saved. You may resume anytime.`,
@@ -128,22 +131,22 @@ export const CareerInterestAssessmentPage: React.FC = () => {
   };
 
   const handleConfirmSubmit = () => {
+    if (isCompleted || totalCount === 0 || answeredCount < totalCount) {
+      setConfirmOpen(false);
+      if (answeredCount < totalCount) {
+        notify('Complete all statements before submitting', {
+          description: `You still have ${totalCount - answeredCount} unanswered statement(s).`,
+          variant: 'warning',
+        });
+      }
+      return;
+    }
     setConfirmOpen(false);
     submitInterestAssessment(student.studentId, responses, student.fullName);
     setStage('completed');
     notify('Career Interest Assessment submitted', {
-      description: 'Your 7-domain normalized interest scores have been recorded independently.',
+      description: 'Your submission has been finalized and recorded for counselor review.',
       variant: 'success',
-    });
-  };
-
-  const handleStartRetake = () => {
-    setResponses({});
-    setPageIndex(0);
-    setStage('active');
-    notify('New Career Interest attempt started', {
-      description: 'Previous attempts remain preserved in your Assessment History.',
-      variant: 'info',
     });
   };
 
@@ -157,7 +160,7 @@ export const CareerInterestAssessmentPage: React.FC = () => {
           { label: 'Career Interest Assessment' },
         ]}
         actions={
-          !isLockedOut && stage === 'active' ? (
+          !isLockedOut && effectiveStage === 'active' ? (
             <Button
               size="sm"
               variant="outlined"
@@ -228,7 +231,7 @@ export const CareerInterestAssessmentPage: React.FC = () => {
         </SectionCard>
       ) : (
         <>
-          {stage !== 'completed' && examAccess.activeEvent && (
+          {effectiveStage !== 'completed' && examAccess.activeEvent && (
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-200 bg-emerald-50/70 px-4 py-2.5 text-xs text-emerald-900">
               <span className="font-semibold">
                 Active Exam Schedule: {examAccess.activeEvent.title}
@@ -241,7 +244,7 @@ export const CareerInterestAssessmentPage: React.FC = () => {
           )}
 
           {/* STAGE 1: INTRO */}
-          {stage === 'intro' && (
+          {effectiveStage === 'intro' && (
         <SectionCard
           title="Before You Begin"
           subtitle="Rate each statement honestly from 1 (Not Interested) to 5 (Very Interested). There are no right or wrong answers."
@@ -294,7 +297,7 @@ export const CareerInterestAssessmentPage: React.FC = () => {
       )}
 
       {/* STAGE 2: ACTIVE DOMAIN-BY-DOMAIN LIKERT */}
-      {stage === 'active' && currentGroup && (
+      {effectiveStage === 'active' && currentGroup && (
         <div className="space-y-4">
           <SectionCard>
             <div className="flex flex-wrap items-center justify-between gap-3">
@@ -425,7 +428,7 @@ export const CareerInterestAssessmentPage: React.FC = () => {
       )}
 
       {/* STAGE 3: REVIEW */}
-      {stage === 'review' && (
+      {effectiveStage === 'review' && (
         <SectionCard
           title="Review Before Submission"
           subtitle="Verify all seven career interest domains are completed before finalizing this attempt."
@@ -477,7 +480,7 @@ export const CareerInterestAssessmentPage: React.FC = () => {
               </Button>
               <Button
                 size="sm"
-                disabled={answeredCount < totalCount}
+                disabled={answeredCount < totalCount || totalCount === 0}
                 startDecorator={<Send className="h-3.5 w-3.5" />}
                 onClick={() => setConfirmOpen(true)}
               >
@@ -488,8 +491,8 @@ export const CareerInterestAssessmentPage: React.FC = () => {
         </SectionCard>
       )}
 
-      {/* STAGE 4: COMPLETED */}
-      {stage === 'completed' && (
+      {/* STAGE 4: COMPLETED — Finalized, No Retakes Allowed */}
+      {effectiveStage === 'completed' && (
         <SectionCard>
           <div className="py-8 text-center max-w-md mx-auto space-y-4">
             <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
@@ -499,22 +502,25 @@ export const CareerInterestAssessmentPage: React.FC = () => {
               <h3 className="text-base font-semibold text-neutral-900">
                 Career Interest Assessment Completed
               </h3>
-              <p className="mt-1 text-xs text-neutral-500 leading-relaxed">
-                Your 7-domain normalized interest profile has been saved independently and updated on your dashboard. Retaking creates a new timestamped attempt while preserving past records.
+              {student.interestResult?.completedAt && (
+                <p className="mt-1 text-xs text-neutral-500">
+                  Submitted on {new Date(student.interestResult.completedAt).toLocaleString()}
+                </p>
+              )}
+              <p className="mt-3 rounded-lg border border-neutral-200 bg-neutral-50 px-3.5 py-2.5 text-xs text-neutral-600 leading-relaxed">
+                Your 7-domain Career Interest profile has been submitted and finalized for Guidance
+                Counselor review. Retaking this assessment is not permitted.
               </p>
             </div>
-            <div className="pt-2">
+            <div className="pt-1 flex justify-center">
               <Button
                 size="sm"
                 variant="outlined"
                 color="neutral"
-                disabled={!examAccess.canTake}
-                startDecorator={<RotateCcw className="h-3.5 w-3.5" />}
-                onClick={handleStartRetake}
+                startDecorator={<CalendarDays className="h-4 w-4" />}
+                onClick={() => navigate('/student/schedule')}
               >
-                {examAccess.canTake
-                  ? 'Retake Career Interest Assessment'
-                  : 'Retake Locked (Outside Schedule)'}
+                Open Schedule Calendar
               </Button>
             </div>
           </div>
@@ -526,8 +532,8 @@ export const CareerInterestAssessmentPage: React.FC = () => {
       <ConfirmDialog
         open={confirmOpen}
         title="Submit Career Interest Assessment?"
-        description="Your responses will be normalized into 0–100 scores across all 7 career interest domains and logged as a new attempt in Assessment History."
-        confirmLabel="Confirm & Submit"
+        description="You have answered all statements. Once submitted, your responses are final and you will not be able to retake this assessment."
+        confirmLabel="Submit Final Answers"
         onConfirm={handleConfirmSubmit}
         onCancel={() => setConfirmOpen(false)}
       />

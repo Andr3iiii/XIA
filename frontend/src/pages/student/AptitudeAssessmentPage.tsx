@@ -11,7 +11,6 @@ import {
   Compass,
   Lock,
   MapPin,
-  RotateCcw,
   Save,
 } from 'lucide-react';
 import { APTITUDE_DOMAINS, APTITUDE_DOMAIN_META } from '@/data/strands';
@@ -36,7 +35,6 @@ export const AptitudeAssessmentPage: React.FC = () => {
   const {
     aptitudeQuestions,
     schedules,
-    settings,
     saveAptitudeDraft,
     submitAptitudeAssessment,
   } = useDemoData();
@@ -74,18 +72,24 @@ export const AptitudeAssessmentPage: React.FC = () => {
 
   if (!student) return null;
 
-  const isLockedOut = mode !== 'results' && !examAccess.canTake;
+  const isCompleted = student.aptitudeStatus === 'completed' || Boolean(student.aptitudeResult);
+  const effectiveMode: ViewMode = isCompleted ? 'results' : mode;
+  const isLockedOut = !isCompleted && !examAccess.canTake;
 
   const answeredCount = activeQuestions.filter((q) => Boolean(answers[q.id])).length;
+  const unansweredCount = Math.max(0, activeQuestions.length - answeredCount);
+  const allAnswered = activeQuestions.length > 0 && unansweredCount === 0;
   const progressPct =
     activeQuestions.length > 0 ? Math.round((answeredCount / activeQuestions.length) * 100) : 0;
   const currentQuestion = activeQuestions[currentIndex];
 
   const handleSelectOption = (questionId: string, optionId: string) => {
+    if (isCompleted) return;
     setAnswers((prev) => ({ ...prev, [questionId]: optionId }));
   };
 
   const handleSaveProgress = () => {
+    if (isCompleted) return;
     saveAptitudeDraft(student.studentId, answers, currentIndex);
     notify('Draft progress saved', {
       description: `${answeredCount} of ${activeQuestions.length} aptitude answers stored locally.`,
@@ -94,19 +98,23 @@ export const AptitudeAssessmentPage: React.FC = () => {
   };
 
   const handleSubmitFinal = () => {
+    if (isCompleted || !allAnswered) {
+      setConfirmOpen(false);
+      if (!allAnswered) {
+        notify('Complete all questions before submitting', {
+          description: `You still have ${unansweredCount} unanswered question(s).`,
+          variant: 'warning',
+        });
+      }
+      return;
+    }
     setConfirmOpen(false);
     submitAptitudeAssessment(student.studentId, answers, student.fullName);
     setMode('results');
     notify('Aptitude Assessment submitted', {
-      description: 'Your demo domain scores have been updated on your Dashboard.',
+      description: 'Your submission has been finalized and recorded for counselor review.',
       variant: 'success',
     });
-  };
-
-  const handleStartRetake = () => {
-    setAnswers({});
-    setCurrentIndex(0);
-    setMode('taking');
   };
 
   return (
@@ -178,7 +186,7 @@ export const AptitudeAssessmentPage: React.FC = () => {
         </SectionCard>
       ) : (
         <>
-          {mode !== 'results' && examAccess.activeEvent && (
+          {effectiveMode !== 'results' && examAccess.activeEvent && (
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-200 bg-emerald-50/70 px-4 py-2.5 text-xs text-emerald-900">
               <span className="font-semibold">
                 Active Exam Schedule: {examAccess.activeEvent.title}
@@ -191,7 +199,7 @@ export const AptitudeAssessmentPage: React.FC = () => {
           )}
 
           {/* INTRO VIEW */}
-          {mode === 'intro' &&
+          {effectiveMode === 'intro' &&
         (activeQuestions.length === 0 ? (
           <EmptyState
             title="No Aptitude Questionnaire Uploaded Yet"
@@ -257,7 +265,7 @@ export const AptitudeAssessmentPage: React.FC = () => {
         ))}
 
       {/* TAKING VIEW */}
-      {mode === 'taking' && currentQuestion && (
+      {effectiveMode === 'taking' && currentQuestion && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
           <div className="lg:col-span-8 space-y-4">
             {/* Progress header */}
@@ -417,7 +425,7 @@ export const AptitudeAssessmentPage: React.FC = () => {
       )}
 
       {/* REVIEW VIEW */}
-      {mode === 'review' && (
+      {effectiveMode === 'review' && (
         <SectionCard
           title="Review Your Aptitude Responses"
           subtitle={`You have answered ${answeredCount} of ${activeQuestions.length} questions.`}
@@ -461,14 +469,22 @@ export const AptitudeAssessmentPage: React.FC = () => {
             })}
           </div>
 
+          {!allAnswered && (
+            <div className="mb-4 rounded-md border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs text-amber-900">
+              You have <strong>{unansweredCount}</strong> unanswered question(s). All questions must
+              be answered before you can submit — click any unanswered item above to jump directly to it.
+            </div>
+          )}
+
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-neutral-100 pt-4">
             <p className="text-xs text-neutral-600">
-              {answeredCount < activeQuestions.length
-                ? `${activeQuestions.length - answeredCount} item(s) are unanswered and will be scored as 0 if submitted now.`
-                : 'All items answered. Ready to submit for demo scoring.'}
+              {!allAnswered
+                ? `${unansweredCount} question(s) remaining. Complete every item to enable submission.`
+                : 'All questions answered. Once submitted, this assessment is final and cannot be retaken.'}
             </p>
             <Button
               size="sm"
+              disabled={!allAnswered}
               startDecorator={<CheckCircle2 className="h-4 w-4" />}
               onClick={() => setConfirmOpen(true)}
             >
@@ -478,18 +494,18 @@ export const AptitudeAssessmentPage: React.FC = () => {
         </SectionCard>
       )}
 
-      {/* COMPLETED VIEW — Clean Centered Retake Card */}
-      {mode === 'results' && student.aptitudeResult && (
+      {/* COMPLETED VIEW — Finalized, No Retakes Allowed */}
+      {effectiveMode === 'results' && student.aptitudeResult && (
         <div className="flex min-h-[55vh] items-center justify-center">
           <div className="w-full max-w-md rounded-xl border border-neutral-200 bg-white p-8 text-center shadow-xs">
-            <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-red-50 text-red-700">
+            <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
               <CheckCircle2 className="h-6 w-6" />
             </div>
             <h2 className="text-lg font-semibold text-neutral-900">
               Aptitude Assessment Completed
             </h2>
             <p className="mt-1 text-xs text-neutral-500">
-              Last submitted on {new Date(student.aptitudeResult.completedAt).toLocaleString()}
+              Submitted on {new Date(student.aptitudeResult.completedAt).toLocaleString()}
             </p>
             <p className="mt-4 font-mono text-3xl font-semibold text-red-700 tabular-nums">
               {student.aptitudeResult.overallPercentage}%
@@ -498,31 +514,29 @@ export const AptitudeAssessmentPage: React.FC = () => {
               {student.aptitudeResult.rawScore} / {student.aptitudeResult.totalQuestions} items
             </p>
 
-            <div className="mt-6 flex flex-col items-center gap-2.5">
-              {settings.allowDemoRetake && (
-                <Button
-                  size="md"
-                  fullWidth
-                  disabled={activeQuestions.length === 0 || !examAccess.canTake}
-                  startDecorator={<RotateCcw className="h-4 w-4" />}
-                  onClick={handleStartRetake}
-                >
-                  {activeQuestions.length === 0
-                    ? 'Awaiting Uploaded Questionnaire'
-                    : !examAccess.canTake
-                    ? 'Retake Locked (Outside Schedule)'
-                    : 'Retake Assessment'}
-                </Button>
-              )}
+            <p className="mt-4 rounded-lg border border-neutral-200 bg-neutral-50 px-3.5 py-2.5 text-xs text-neutral-600 leading-relaxed">
+              Your Aptitude Assessment submission is final and recorded for Guidance Counselor
+              review. Retaking this assessment is not permitted.
+            </p>
+
+            <div className="mt-5 flex flex-col items-center gap-2.5">
+              <Button
+                size="sm"
+                fullWidth
+                startDecorator={<Compass className="h-4 w-4" />}
+                onClick={() => navigate('/student/interest')}
+              >
+                Go to Career Interest
+              </Button>
               <Button
                 size="sm"
                 fullWidth
                 variant="outlined"
                 color="neutral"
-                startDecorator={<Compass className="h-4 w-4" />}
-                onClick={() => navigate('/student/interest')}
+                startDecorator={<CalendarDays className="h-4 w-4" />}
+                onClick={() => navigate('/student/schedule')}
               >
-                Go to Career Interest
+                Open Schedule Calendar
               </Button>
             </div>
           </div>
@@ -534,8 +548,8 @@ export const AptitudeAssessmentPage: React.FC = () => {
       <ConfirmDialog
         open={confirmOpen}
         title="Submit Aptitude Assessment?"
-        description={`You answered ${answeredCount} of ${activeQuestions.length} questions. Submitting will compute your Phase 1 demo domain scores and update your strand recommendation report.`}
-        confirmLabel="Submit & Score"
+        description={`You have answered all ${activeQuestions.length} questions. Once submitted, your answers are final and you will not be able to retake this assessment.`}
+        confirmLabel="Submit Final Answers"
         onConfirm={handleSubmitFinal}
         onCancel={() => setConfirmOpen(false)}
       />

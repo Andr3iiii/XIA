@@ -18,7 +18,6 @@ import { StudentDirectoryPage } from '@/pages/counselor/StudentDirectoryPage';
 import { StudentDetailPage } from '@/pages/counselor/StudentDetailPage';
 import { StudentAssessmentsPage } from '@/pages/counselor/StudentAssessmentsPage';
 import { RecommendationResultsPage } from '@/pages/counselor/RecommendationResultsPage';
-import { CounselingReviewsPage } from '@/pages/counselor/CounselingReviewsPage';
 import { CounselorReportsPage } from '@/pages/counselor/CounselorReportsPage';
 import { CounselorSettingsPage } from '@/pages/counselor/CounselorSettingsPage';
 
@@ -82,7 +81,7 @@ export const AppRouter: React.FC = () => {
               <Route path="assessments" element={<StudentAssessmentsPage />} />
               <Route path="recommendations" element={<RecommendationResultsPage />} />
               <Route path="analytics" element={<Navigate to="/counselor/dashboard" replace />} />
-              <Route path="reviews" element={<CounselingReviewsPage />} />
+              <Route path="reviews" element={<Navigate to="/counselor/students" replace />} />
               <Route path="aptitude-questions" element={<AptitudeQuestionsPage />} />
               <Route path="interest-questions" element={<InterestQuestionsPage />} />
               <Route path="reports" element={<CounselorReportsPage />} />

@@ -1,7 +1,5 @@
 import React, { useMemo } from 'react';
-import { Link } from 'react-router-dom';
 import {
-  ArrowRight,
   CheckCircle2,
   Clock,
   MessageSquareWarning,
@@ -42,15 +40,6 @@ export const CounselorDashboardPage: React.FC = () => {
       <PageHeader
         title="Guidance Counselor Dashboard"
         description="SY 2025–2026 Grade 10 psychometric analytics, strand distributions, and cohort graphs."
-        actions={
-          <Link
-            to="/counselor/students"
-            className="inline-flex items-center gap-1.5 rounded-md bg-red-700 px-3.5 py-2 text-xs font-medium text-white hover:bg-red-800 transition-colors"
-          >
-            Open Student Directory
-            <ArrowRight className="h-3.5 w-3.5" />
-          </Link>
-        }
       />
 
       {/* KPI Row */}
