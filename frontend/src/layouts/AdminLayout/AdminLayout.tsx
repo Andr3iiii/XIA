@@ -6,13 +6,11 @@ import {
   BrainCircuit,
   CalendarDays,
   ClipboardList,
-  GraduationCap,
   Layers,
   LayoutDashboard,
   ListChecks,
   PieChart,
   Settings,
-  UserCheck,
   UserCog,
 } from 'lucide-react';
 import { PortalShell, type NavGroup } from '@/components/layout/PortalShell';
@@ -25,11 +23,9 @@ const ADMIN_NAV_GROUPS: NavGroup[] = [
     ],
   },
   {
-    label: 'Users & Cohorts',
+    label: 'Users',
     items: [
       { label: 'User Management', to: '/admin/users', icon: <UserCog className="h-4 w-4" /> },
-      { label: 'Students', to: '/admin/students', icon: <GraduationCap className="h-4 w-4" /> },
-      { label: 'Counselors', to: '/admin/counselors', icon: <UserCheck className="h-4 w-4" /> },
     ],
   },
   {

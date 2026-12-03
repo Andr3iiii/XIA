@@ -23,8 +23,6 @@ import { CounselorSettingsPage } from '@/pages/counselor/CounselorSettingsPage';
 import { AdminLayout } from '@/layouts/AdminLayout/AdminLayout';
 import { AdminDashboardPage } from '@/pages/admin/AdminDashboardPage';
 import { UserManagementPage } from '@/pages/admin/UserManagementPage';
-import { AdminStudentsPage } from '@/pages/admin/AdminStudentsPage';
-import { AdminCounselorsPage } from '@/pages/admin/AdminCounselorsPage';
 import { AssessmentsOverviewPage } from '@/pages/admin/AssessmentsOverviewPage';
 import { AptitudeQuestionsPage } from '@/pages/admin/AptitudeQuestionsPage';
 import { InterestQuestionsPage } from '@/pages/admin/InterestQuestionsPage';
@@ -95,8 +93,8 @@ export const AppRouter: React.FC = () => {
               <Route path="dashboard" element={<AdminDashboardPage />} />
               <Route path="schedule" element={<ScheduleCalendarPage />} />
               <Route path="users" element={<UserManagementPage />} />
-              <Route path="students" element={<AdminStudentsPage />} />
-              <Route path="counselors" element={<AdminCounselorsPage />} />
+              <Route path="students" element={<Navigate to="/admin/users" replace />} />
+              <Route path="counselors" element={<Navigate to="/admin/users" replace />} />
               <Route path="assessments" element={<AssessmentsOverviewPage />} />
               <Route path="aptitude-questions" element={<AptitudeQuestionsPage />} />
               <Route path="interest-questions" element={<InterestQuestionsPage />} />
