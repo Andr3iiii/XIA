@@ -136,8 +136,8 @@ export const StudentDirectoryPage: React.FC = () => {
                   <th className="w-[10%] px-4 py-3.5 text-right">GWA</th>
                   <th className="w-[16%] px-4 py-3.5">Assessment</th>
                   <th className="w-[18%] px-4 py-3.5">Top Demo Strand</th>
-                  <th className="w-[16%] px-4 py-3.5">Consultation</th>
-                  <th className="w-[12%] px-5 py-3.5 text-right">Action</th>
+                  <th className="w-[14%] px-4 py-3.5">Consultation</th>
+                  <th className="w-[14%] px-5 py-3.5 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-neutral-100 text-sm">
@@ -181,7 +181,7 @@ export const StudentDirectoryPage: React.FC = () => {
                       <td className="px-5 py-3.5 text-right">
                         <Link
                           to={`/counselor/students/${student.studentId}`}
-                          className="inline-flex items-center rounded-md border border-neutral-200 bg-white px-3 py-1.5 text-xs font-medium text-neutral-700 hover:border-red-300 hover:bg-red-50 hover:text-red-800 transition-colors"
+                          className="inline-flex items-center whitespace-nowrap rounded-md border border-neutral-200 bg-white px-3 py-1.5 text-xs font-medium text-neutral-700 hover:border-red-300 hover:bg-red-50 hover:text-red-800 transition-colors"
                         >
                           View Profile
                         </Link>

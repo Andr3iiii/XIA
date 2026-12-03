@@ -8,10 +8,8 @@ import { LoginPage } from '@/pages/auth/LoginPage';
 import { UnauthorizedPage } from '@/pages/auth/UnauthorizedPage';
 
 import { StudentLayout } from '@/layouts/StudentLayout/StudentLayout';
-import { StudentDashboardPage } from '@/pages/student/StudentDashboardPage';
 import { AptitudeAssessmentPage } from '@/pages/student/AptitudeAssessmentPage';
 import { CareerInterestAssessmentPage } from '@/pages/student/CareerInterestAssessmentPage';
-import { AssessmentHistoryPage } from '@/pages/student/AssessmentHistoryPage';
 import { StudentSettingsPage } from '@/pages/student/StudentSettingsPage';
 
 import { CounselorLayout } from '@/layouts/CounselorLayout/CounselorLayout';
@@ -20,8 +18,6 @@ import { StudentDirectoryPage } from '@/pages/counselor/StudentDirectoryPage';
 import { StudentDetailPage } from '@/pages/counselor/StudentDetailPage';
 import { StudentAssessmentsPage } from '@/pages/counselor/StudentAssessmentsPage';
 import { RecommendationResultsPage } from '@/pages/counselor/RecommendationResultsPage';
-import { CounselorAnalyticsPage } from '@/pages/counselor/CounselorAnalyticsPage';
-import { CounselingReviewsPage } from '@/pages/counselor/CounselingReviewsPage';
 import { CounselorReportsPage } from '@/pages/counselor/CounselorReportsPage';
 import { CounselorSettingsPage } from '@/pages/counselor/CounselorSettingsPage';
 
@@ -35,10 +31,10 @@ import { AptitudeQuestionsPage } from '@/pages/admin/AptitudeQuestionsPage';
 import { InterestQuestionsPage } from '@/pages/admin/InterestQuestionsPage';
 import { BotTesterPage } from '@/pages/admin/BotTesterPage';
 import { StrandFrameworkPage } from '@/pages/admin/StrandFrameworkPage';
-import { AdminPsychometricAnalyticsPage } from '@/pages/admin/AdminPsychometricAnalyticsPage';
 import { RecommendationAnalyticsPage } from '@/pages/admin/RecommendationAnalyticsPage';
 import { SystemActivityPage } from '@/pages/admin/SystemActivityPage';
 import { AdminSettingsPage } from '@/pages/admin/AdminSettingsPage';
+import { ScheduleCalendarPage } from '@/pages/shared/ScheduleCalendarPage';
 
 const RootRedirect: React.FC = () => {
   const { isAuthenticated, session } = useAuth();
@@ -61,14 +57,15 @@ export const AppRouter: React.FC = () => {
           {/* Student Portal */}
           <Route element={<RoleRoute allowedRoles={['student']} />}>
             <Route path="/student" element={<StudentLayout />}>
-              <Route index element={<Navigate to="dashboard" replace />} />
-              <Route path="dashboard" element={<StudentDashboardPage />} />
-              <Route path="profile" element={<Navigate to="/student/dashboard" replace />} />
+              <Route index element={<Navigate to="aptitude" replace />} />
+              <Route path="dashboard" element={<Navigate to="/student/aptitude" replace />} />
+              <Route path="profile" element={<Navigate to="/student/aptitude" replace />} />
               <Route path="aptitude" element={<AptitudeAssessmentPage />} />
               <Route path="interest" element={<CareerInterestAssessmentPage />} />
-              <Route path="pathways" element={<Navigate to="/student/dashboard" replace />} />
-              <Route path="recommendations" element={<Navigate to="/student/dashboard" replace />} />
-              <Route path="history" element={<AssessmentHistoryPage />} />
+              <Route path="schedule" element={<ScheduleCalendarPage />} />
+              <Route path="pathways" element={<Navigate to="/student/aptitude" replace />} />
+              <Route path="recommendations" element={<Navigate to="/student/aptitude" replace />} />
+              <Route path="history" element={<Navigate to="/student/aptitude" replace />} />
               <Route path="settings" element={<StudentSettingsPage />} />
             </Route>
           </Route>
@@ -78,12 +75,15 @@ export const AppRouter: React.FC = () => {
             <Route path="/counselor" element={<CounselorLayout />}>
               <Route index element={<Navigate to="dashboard" replace />} />
               <Route path="dashboard" element={<CounselorDashboardPage />} />
+              <Route path="schedule" element={<ScheduleCalendarPage />} />
               <Route path="students" element={<StudentDirectoryPage />} />
               <Route path="students/:studentId" element={<StudentDetailPage />} />
               <Route path="assessments" element={<StudentAssessmentsPage />} />
               <Route path="recommendations" element={<RecommendationResultsPage />} />
-              <Route path="analytics" element={<CounselorAnalyticsPage />} />
-              <Route path="reviews" element={<CounselingReviewsPage />} />
+              <Route path="analytics" element={<Navigate to="/counselor/dashboard" replace />} />
+              <Route path="reviews" element={<Navigate to="/counselor/students" replace />} />
+              <Route path="aptitude-questions" element={<AptitudeQuestionsPage />} />
+              <Route path="interest-questions" element={<InterestQuestionsPage />} />
               <Route path="reports" element={<CounselorReportsPage />} />
               <Route path="settings" element={<CounselorSettingsPage />} />
             </Route>
@@ -94,6 +94,7 @@ export const AppRouter: React.FC = () => {
             <Route path="/admin" element={<AdminLayout />}>
               <Route index element={<Navigate to="dashboard" replace />} />
               <Route path="dashboard" element={<AdminDashboardPage />} />
+              <Route path="schedule" element={<ScheduleCalendarPage />} />
               <Route path="users" element={<UserManagementPage />} />
               <Route path="students" element={<AdminStudentsPage />} />
               <Route path="counselors" element={<AdminCounselorsPage />} />
@@ -102,7 +103,7 @@ export const AppRouter: React.FC = () => {
               <Route path="interest-questions" element={<InterestQuestionsPage />} />
               <Route path="bot-tester" element={<BotTesterPage />} />
               <Route path="strand-framework" element={<StrandFrameworkPage />} />
-              <Route path="psychometric-analytics" element={<AdminPsychometricAnalyticsPage />} />
+              <Route path="psychometric-analytics" element={<Navigate to="/admin/dashboard" replace />} />
               <Route path="recommendation-analytics" element={<RecommendationAnalyticsPage />} />
               <Route path="activity" element={<SystemActivityPage />} />
               <Route path="settings" element={<AdminSettingsPage />} />

@@ -7,8 +7,11 @@ import type {
   ConsultationStatus,
   CounselorNote,
   DemoUser,
+  ExamAssessmentType,
   InterestQuestion,
   PathwayPreference,
+  ScheduleEvent,
+  ScheduleTargetMode,
   StudentNotification,
   StudentRecord,
   SystemSettings,
@@ -29,11 +32,38 @@ import {
   type Grade10BotBehaviorConfig,
 } from '@/utils/testing/studentBotEngine';
 
+export interface ScheduleExamInput {
+  title: string;
+  assessmentType: ExamAssessmentType;
+  targetMode: ScheduleTargetMode;
+  targetSection?: string;
+  targetStudentIds: string[];
+  date: string;
+  startTime: string;
+  endTime: string;
+  venue: string;
+  notes?: string;
+  counselorName: string;
+}
+
+export interface SendInvitationInput {
+  studentIds: string[];
+  targetMode?: ScheduleTargetMode;
+  targetSection?: string;
+  counselorName: string;
+  invitationLetter: string;
+  date: string;
+  startTime: string;
+  endTime: string;
+  venue: string;
+}
+
 interface DemoDataContextValue {
   users: DemoUser[];
   students: StudentRecord[];
   aptitudeQuestions: AptitudeQuestion[];
   interestQuestions: InterestQuestion[];
+  schedules: ScheduleEvent[];
   activityLogs: ActivityLogEntry[];
   settings: SystemSettings;
 
@@ -88,6 +118,12 @@ interface DemoDataContextValue {
     counselorMessage?: string,
     options?: { requireCounselorReview?: boolean }
   ) => number;
+  scheduleExam: (input: ScheduleExamInput) => ScheduleEvent;
+  sendInterviewInvitation: (input: SendInvitationInput) => {
+    event: ScheduleEvent;
+    sentCount: number;
+  };
+  deleteScheduleEvent: (scheduleId: string, actorName: string, actorRole?: UserRole) => void;
   markNotificationRead: (studentId: string, notificationId: string) => void;
 
   runBotExamBatch: (
@@ -117,6 +153,11 @@ interface DemoDataContextValue {
   ) => void;
   deleteAptitudeQuestion: (questionId: string, actorName: string) => void;
   upsertInterestQuestion: (question: InterestQuestion, actorName: string) => void;
+  importInterestQuestions: (
+    questions: InterestQuestion[],
+    mode: 'append' | 'replace',
+    actorName: string
+  ) => void;
   deleteInterestQuestion: (questionId: string, actorName: string) => void;
 
   updateSettings: (patch: Partial<SystemSettings>, actorName: string) => void;
@@ -149,6 +190,7 @@ export const DemoDataProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const [interestQuestions, setInterestQuestions] = useState<InterestQuestion[]>(
     initial.interestQuestions
   );
+  const [schedules, setSchedules] = useState<ScheduleEvent[]>(initial.schedules);
   const [activityLogs, setActivityLogs] = useState<ActivityLogEntry[]>(initial.activityLogs);
   const [settings, setSettings] = useState<SystemSettings>(initial.settings);
 
@@ -1022,6 +1064,252 @@ export const DemoDataProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     [logActivity]
   );
 
+  const importInterestQuestions = useCallback(
+    (
+      incoming: InterestQuestion[],
+      mode: 'append' | 'replace',
+      actorName: string
+    ) => {
+      if (!incoming.length) return;
+      setInterestQuestions((prev) => {
+        const next = mode === 'replace' ? [...incoming] : [...incoming, ...prev];
+        demoDataService.saveInterestQuestions(next);
+        return next;
+      });
+      logActivity({
+        activity: 'Imported career interest questionnaire',
+        category: 'admin',
+        userName: actorName,
+        role: 'counselor',
+        details: `Imported ${incoming.length} career interest statement(s) via CSV/Excel (${mode} mode).`,
+        status: 'success',
+      });
+    },
+    [logActivity]
+  );
+
+  const scheduleExam = useCallback(
+    (input: ScheduleExamInput): ScheduleEvent => {
+      const now = new Date().toISOString();
+      const matchedStudents =
+        input.targetMode === 'section'
+          ? students.filter(
+              (s) =>
+                input.targetSection === 'ALL' ||
+                (input.targetSection && s.section === input.targetSection)
+            )
+          : students.filter((s) => input.targetStudentIds.includes(s.studentId));
+
+      const resolvedIds = matchedStudents.map((s) => s.studentId);
+      const resolvedNames = matchedStudents.map((s) => s.fullName);
+
+      const newEvent: ScheduleEvent = {
+        id: `sched-exam-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        type: 'exam',
+        title: input.title.trim() || 'Scheduled Assessment Session',
+        date: input.date,
+        startTime: input.startTime,
+        endTime: input.endTime,
+        venue: input.venue.trim() || 'Online / Guidance Testing Room',
+        targetMode: input.targetMode,
+        targetSection: input.targetMode === 'section' ? input.targetSection : undefined,
+        targetStudentIds: resolvedIds,
+        targetStudentNames: resolvedNames,
+        assessmentType: input.assessmentType,
+        notes: input.notes?.trim() || undefined,
+        createdBy: input.counselorName,
+        createdAt: now,
+      };
+
+      setSchedules((prev) => {
+        const next = [newEvent, ...prev];
+        demoDataService.saveSchedules(next);
+        return next;
+      });
+
+      const targetSet = new Set(resolvedIds);
+      const examLabel =
+        input.assessmentType === 'both'
+          ? 'Aptitude & Career Interest Assessments'
+          : input.assessmentType === 'aptitude'
+            ? 'Aptitude Assessment'
+            : 'Career Interest Assessment';
+
+      setStudents((prev) => {
+        const next = prev.map((s) => {
+          if (!targetSet.has(s.studentId)) return s;
+          const notif: StudentNotification = {
+            id: `notif-exam-${Date.now()}-${s.studentId}`,
+            studentId: s.studentId,
+            kind: 'exam_schedule',
+            scheduleId: newEvent.id,
+            title: `Scheduled Exam: ${examLabel}`,
+            sentBy: input.counselorName,
+            sentAt: now,
+            read: false,
+            recommendedStrandCode: 'GAS',
+            recommendedStrandName: examLabel,
+            recommendedShortName: 'Exam Schedule',
+            track: 'Academic Track',
+            demoAlignmentScore: 0,
+            secondaryStrands: [],
+            simpleReason: `Your ${examLabel} has been scheduled on ${input.date} (${input.startTime}–${input.endTime}) at ${newEvent.venue}.`,
+            keyHighlights: [
+              `Assessment: ${examLabel}`,
+              `Date: ${input.date}`,
+              `Time Window: ${input.startTime} – ${input.endTime}`,
+              `Venue: ${newEvent.venue}`,
+            ],
+            counselorMessage:
+              input.notes?.trim() ||
+              `Please log in during your assigned schedule window to complete your ${examLabel}.`,
+            scheduledDate: input.date,
+            scheduledStartTime: input.startTime,
+            scheduledEndTime: input.endTime,
+            scheduledVenue: newEvent.venue,
+          };
+          return {
+            ...s,
+            notifications: [notif, ...(Array.isArray(s.notifications) ? s.notifications : [])],
+          };
+        });
+        demoDataService.saveStudents(next);
+        return next;
+      });
+
+      logActivity({
+        activity: 'Counselor scheduled exam session',
+        category: 'counseling',
+        userName: input.counselorName,
+        role: 'counselor',
+        details: `Scheduled ${examLabel} on ${input.date} (${input.startTime}–${input.endTime}) for ${
+          input.targetMode === 'section'
+            ? `Section ${input.targetSection} (${resolvedIds.length} students)`
+            : `${resolvedIds.length} individual student(s)`
+        }.`,
+        status: 'success',
+      });
+
+      return newEvent;
+    },
+    [students, logActivity]
+  );
+
+  const sendInterviewInvitation = useCallback(
+    (input: SendInvitationInput): { event: ScheduleEvent; sentCount: number } => {
+      const now = new Date().toISOString();
+      const targetSet = new Set(input.studentIds);
+      const matched = students.filter((s) => targetSet.has(s.studentId));
+      const resolvedIds = matched.map((s) => s.studentId);
+      const resolvedNames = matched.map((s) => s.fullName);
+
+      const newEvent: ScheduleEvent = {
+        id: `sched-int-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        type: 'interview',
+        title:
+          matched.length === 1
+            ? `1-on-1 Interview: ${matched[0].fullName}`
+            : `1-on-1 Counseling Interviews (${matched.length} students)`,
+        date: input.date,
+        startTime: input.startTime,
+        endTime: input.endTime,
+        venue: input.venue.trim() || 'Guidance Office — Consultation Room',
+        targetMode: input.targetMode ?? 'individual',
+        targetSection: input.targetSection,
+        targetStudentIds: resolvedIds,
+        targetStudentNames: resolvedNames,
+        invitationLetter: input.invitationLetter.trim(),
+        createdBy: input.counselorName,
+        createdAt: now,
+      };
+
+      setSchedules((prev) => {
+        const next = [newEvent, ...prev];
+        demoDataService.saveSchedules(next);
+        return next;
+      });
+
+      setStudents((prev) => {
+        const next = prev.map((s) => {
+          if (!targetSet.has(s.studentId)) return s;
+          const report = generateMockRecommendation(s);
+          const top = report.rankedStrands[0];
+          const notif: StudentNotification = {
+            id: `notif-inv-${Date.now()}-${s.studentId}`,
+            studentId: s.studentId,
+            kind: 'interview_invitation',
+            scheduleId: newEvent.id,
+            title: '1-on-1 Counseling Interview Invitation',
+            sentBy: input.counselorName,
+            sentAt: now,
+            read: false,
+            recommendedStrandCode: top.strandCode,
+            recommendedStrandName: top.strandName,
+            recommendedShortName: top.shortName,
+            track: top.track,
+            demoAlignmentScore: top.demoAlignmentScore,
+            secondaryStrands: report.rankedStrands.slice(1, 3).map((alt) => ({
+              shortName: alt.shortName,
+              strandName: alt.strandName,
+              score: alt.demoAlignmentScore,
+            })),
+            simpleReason: `You are invited to a 1-on-1 SHS Strand Counseling Interview on ${input.date} (${input.startTime}–${input.endTime}) at ${newEvent.venue}.`,
+            keyHighlights: [
+              `Interview Date: ${input.date}`,
+              `Scheduled Time: ${input.startTime} – ${input.endTime}`,
+              `Venue: ${newEvent.venue}`,
+              `Counselor: ${input.counselorName}`,
+            ],
+            counselorMessage: input.invitationLetter.trim(),
+            scheduledDate: input.date,
+            scheduledStartTime: input.startTime,
+            scheduledEndTime: input.endTime,
+            scheduledVenue: newEvent.venue,
+            invitationLetter: input.invitationLetter.trim(),
+          };
+          return {
+            ...s,
+            consultationStatus: 'scheduled' as const,
+            notifications: [notif, ...(Array.isArray(s.notifications) ? s.notifications : [])],
+          };
+        });
+        demoDataService.saveStudents(next);
+        return next;
+      });
+
+      logActivity({
+        activity: 'Counselor sent 1-on-1 interview invitation',
+        category: 'counseling',
+        userName: input.counselorName,
+        role: 'counselor',
+        details: `Sent scheduled 1-on-1 counseling interview invitation (${input.date} ${input.startTime}–${input.endTime}) to ${resolvedIds.length} student(s).`,
+        status: 'success',
+      });
+
+      return { event: newEvent, sentCount: resolvedIds.length };
+    },
+    [students, logActivity]
+  );
+
+  const deleteScheduleEvent = useCallback(
+    (scheduleId: string, actorName: string, actorRole: UserRole = 'counselor') => {
+      setSchedules((prev) => {
+        const next = prev.filter((ev) => ev.id !== scheduleId);
+        demoDataService.saveSchedules(next);
+        return next;
+      });
+      logActivity({
+        activity: 'Schedule event removed',
+        category: 'counseling',
+        userName: actorName,
+        role: actorRole,
+        details: `Cancelled or removed schedule entry ${scheduleId}.`,
+        status: 'warning',
+      });
+    },
+    [logActivity]
+  );
+
   const deleteInterestQuestion = useCallback(
     (questionId: string, actorName: string) => {
       setInterestQuestions((prev) => {
@@ -1030,7 +1318,7 @@ export const DemoDataProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         return next;
       });
       logActivity({
-        activity: 'Admin removed interest item',
+        activity: 'Removed interest item',
         category: 'admin',
         userName: actorName,
         role: 'admin',
@@ -1066,6 +1354,7 @@ export const DemoDataProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     setStudents(fresh.students);
     setAptitudeQuestions(fresh.aptitudeQuestions);
     setInterestQuestions(fresh.interestQuestions);
+    setSchedules(fresh.schedules);
     setActivityLogs(fresh.activityLogs);
     setSettings(fresh.settings);
   }, []);
@@ -1077,6 +1366,7 @@ export const DemoDataProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         students,
         aptitudeQuestions,
         interestQuestions,
+        schedules,
         activityLogs,
         settings,
         getStudentById,
@@ -1090,6 +1380,9 @@ export const DemoDataProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         updateConsultationStatus,
         sendRecommendationToStudent,
         sendBulkRecommendationsToStudents,
+        scheduleExam,
+        sendInterviewInvitation,
+        deleteScheduleEvent,
         markNotificationRead,
         runBotExamBatch,
         resetBotAssessments,
@@ -1101,6 +1394,7 @@ export const DemoDataProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         importAptitudeQuestions,
         deleteAptitudeQuestion,
         upsertInterestQuestion,
+        importInterestQuestions,
         deleteInterestQuestion,
         updateSettings,
         logActivity,

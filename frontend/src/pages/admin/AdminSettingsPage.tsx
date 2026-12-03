@@ -139,10 +139,11 @@ export const AdminSettingsPage: React.FC = () => {
             </div>
           </SectionCard>
 
-          <SectionCard title="Reset Prototype State">
+          <SectionCard title="Reset & Clear All Data">
             <p className="text-xs text-neutral-600 leading-relaxed mb-4">
-              Restore all mock users, student records, assessment questions, counseling notes, and
-              activity logs back to the original Phase 1 seed snapshot.
+              Wipe all student aptitude exam percentages, career interest results, pathway
+              preferences, counseling notes, notifications, activity logs, and uploaded aptitude
+              questions so every account starts completely clean.
             </p>
             <Button
               size="sm"
@@ -151,7 +152,7 @@ export const AdminSettingsPage: React.FC = () => {
               startDecorator={<RotateCcw className="h-4 w-4" />}
               onClick={() => setConfirmReset(true)}
             >
-              Reset All Demo Data
+              Reset &amp; Delete All Data
             </Button>
           </SectionCard>
         </div>
@@ -159,9 +160,9 @@ export const AdminSettingsPage: React.FC = () => {
 
       <ConfirmDialog
         open={confirmReset}
-        title="Reset all Phase 1 demo data?"
-        description="All local modifications to demo users, student assessments, counseling notes, and question banks will be reset to defaults."
-        confirmLabel="Reset Demo Data"
+        title="Delete and reset all data?"
+        description="This clears every student's aptitude scores/percentages, career interest scores, counseling notes, notifications, activity logs, and uploaded aptitude questions (user login accounts remain active)."
+        confirmLabel="Delete & Reset All"
         confirmColor="danger"
         onConfirm={handleConfirmReset}
         onCancel={() => setConfirmReset(false)}

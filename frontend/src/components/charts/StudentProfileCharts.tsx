@@ -21,6 +21,7 @@ import {
   Area,
   LineChart,
   Line,
+  LabelList,
 } from 'recharts';
 import {
   APTITUDE_DOMAINS,
@@ -321,7 +322,7 @@ export const CompactFactorsChart: React.FC<{
 /** Horizontal Bar Chart — Used on Career Interests & Student Detail pages */
 export const InterestBarChart: React.FC<{ result: InterestResult; height?: number }> = ({
   result,
-  height = 280,
+  height = 290,
 }) => {
   const data = INTEREST_DOMAINS.map((domain) => ({
     domain: INTEREST_DOMAIN_META[domain].shortLabel,
@@ -331,36 +332,76 @@ export const InterestBarChart: React.FC<{ result: InterestResult; height?: numbe
   }));
 
   return (
-    <div style={{ width: '100%', height }}>
-      <ResponsiveContainer width="100%" height="100%">
-        <BarChart
-          data={data}
-          layout="vertical"
-          margin={{ top: 6, right: 20, left: 16, bottom: 6 }}
-        >
-          <CartesianGrid strokeDasharray="3 3" stroke="#e4e4e7" horizontal={false} />
-          <XAxis type="number" domain={[0, 100]} tick={{ fill: '#71717a', fontSize: 11 }} />
-          <YAxis
-            type="category"
-            dataKey="domain"
-            width={102}
-            tick={{ fill: '#3f3f46', fontSize: 12 }}
-          />
-          <Tooltip
-            formatter={(val: number) => [`${val} / 100`, 'Normalized Interest']}
-            contentStyle={TOOLTIP_STYLE}
-          />
-          <Bar dataKey="score" radius={[0, 4, 4, 0]} barSize={18} fill={CHART_COLORS.accent} />
-        </BarChart>
-      </ResponsiveContainer>
+    <div className="space-y-2.5">
+      <div className="flex flex-wrap items-center gap-4 text-[11px] text-neutral-600">
+        <span className="inline-flex items-center gap-1.5">
+          <span className="h-2.5 w-2.5 rounded-xs bg-red-700" />
+          Strong (75–100)
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <span className="h-2.5 w-2.5 rounded-xs bg-amber-600" />
+          Moderate (50–74)
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <span className="h-2.5 w-2.5 rounded-xs bg-neutral-400" />
+          Low (&lt; 50)
+        </span>
+      </div>
+      <div style={{ width: '100%', height }}>
+        <ResponsiveContainer width="100%" height="100%">
+          <BarChart
+            data={data}
+            layout="vertical"
+            margin={{ top: 6, right: 40, left: 4, bottom: 6 }}
+          >
+            <CartesianGrid strokeDasharray="3 3" stroke="#e4e4e7" horizontal={false} />
+            <XAxis
+              type="number"
+              domain={[0, 100]}
+              ticks={[0, 25, 50, 75, 100]}
+              tick={{ fill: '#71717a', fontSize: 11 }}
+            />
+            <YAxis
+              type="category"
+              dataKey="domain"
+              width={110}
+              tick={{ fill: '#3f3f46', fontSize: 12 }}
+            />
+            <Tooltip
+              formatter={(val: number) => [`${val} / 100`, 'Interest Score']}
+              contentStyle={TOOLTIP_STYLE}
+            />
+            <Bar dataKey="score" radius={[0, 4, 4, 0]} barSize={18}>
+              {data.map((entry) => (
+                <Cell
+                  key={entry.domain}
+                  fill={
+                    entry.score >= 75
+                      ? CHART_COLORS.primary
+                      : entry.score >= 50
+                      ? CHART_COLORS.accent
+                      : '#a1a1aa'
+                  }
+                />
+              ))}
+              <LabelList
+                dataKey="score"
+                position="right"
+                formatter={(val: number) => `${val}`}
+                style={{ fill: '#27272a', fontSize: 11, fontWeight: 600 }}
+              />
+            </Bar>
+          </BarChart>
+        </ResponsiveContainer>
+      </div>
     </div>
   );
 };
 
-/** Subject Grades Bar Chart — Used on Academic Records & Student Detail pages */
+/** Subject Grades Horizontal Bar Chart — Clear, labeled, zero angled text */
 export const AcademicGradesChart: React.FC<{ academics: SubjectGrade[]; height?: number }> = ({
   academics,
-  height = 270,
+  height = 290,
 }) => {
   const data = academics.map((item) => ({
     subject: item.subjectName
@@ -368,38 +409,93 @@ export const AcademicGradesChart: React.FC<{ academics: SubjectGrade[]; height?:
       .replace('Araling Panlipunan (Social Studies)', 'Social Studies')
       .replace('TLE — Entrepreneurship & Applied Skills', 'TLE / Business')
       .replace('ICT & Computer Systems', 'ICT'),
+    fullName: item.subjectName,
     grade: item.finalGrade,
   }));
 
   return (
-    <div style={{ width: '100%', height }}>
-      <ResponsiveContainer width="100%" height="100%">
-        <BarChart data={data} margin={{ top: 10, right: 16, left: 0, bottom: 16 }}>
-          <CartesianGrid strokeDasharray="3 3" stroke="#e4e4e7" vertical={false} />
-          <XAxis
-            dataKey="subject"
-            tick={{ fill: '#52525b', fontSize: 11 }}
-            interval={0}
-            angle={-15}
-            textAnchor="end"
-            height={48}
-          />
-          <YAxis domain={[70, 100]} tick={{ fill: '#71717a', fontSize: 11 }} />
-          <Tooltip
-            formatter={(val: number) => [`${val}`, 'Final Grade']}
-            contentStyle={TOOLTIP_STYLE}
-          />
-          <ReferenceLine y={85} stroke="#a1a1aa" strokeDasharray="4 4" />
-          <Bar dataKey="grade" radius={[4, 4, 0, 0]} barSize={32}>
-            {data.map((entry) => (
-              <Cell
-                key={entry.subject}
-                fill={entry.grade >= 90 ? CHART_COLORS.primary : CHART_COLORS.accent}
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-neutral-600">
+        <div className="flex flex-wrap items-center gap-4">
+          <span className="inline-flex items-center gap-1.5">
+            <span className="h-2.5 w-2.5 rounded-xs bg-emerald-600" />
+            High Proficiency (90+)
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <span className="h-2.5 w-2.5 rounded-xs bg-amber-600" />
+            Proficient (85–89)
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <span className="h-2.5 w-2.5 rounded-xs bg-neutral-500" />
+            Developing (&lt; 85)
+          </span>
+        </div>
+        <span className="inline-flex items-center gap-1.5 text-neutral-500">
+          <span className="inline-block w-3.5 border-t border-dashed border-neutral-400" />
+          85 Benchmark
+        </span>
+      </div>
+
+      <div style={{ width: '100%', height }}>
+        <ResponsiveContainer width="100%" height="100%">
+          <BarChart
+            data={data}
+            layout="vertical"
+            margin={{ top: 16, right: 38, left: 4, bottom: 4 }}
+          >
+            <CartesianGrid strokeDasharray="3 3" stroke="#e4e4e7" horizontal={false} />
+            <XAxis
+              type="number"
+              domain={[70, 100]}
+              ticks={[70, 75, 80, 85, 90, 95, 100]}
+              tick={{ fill: '#71717a', fontSize: 11 }}
+            />
+            <YAxis
+              type="category"
+              dataKey="subject"
+              width={112}
+              tick={{ fill: '#27272a', fontSize: 12, fontWeight: 500 }}
+              axisLine={false}
+              tickLine={false}
+            />
+            <Tooltip
+              formatter={(val: number) => [`${val} / 100`, 'Final Grade']}
+              contentStyle={TOOLTIP_STYLE}
+            />
+            <ReferenceLine
+              x={85}
+              stroke="#a1a1aa"
+              strokeDasharray="4 4"
+              label={{
+                value: '85',
+                position: 'top',
+                fill: '#71717a',
+                fontSize: 10,
+                fontWeight: 600,
+              }}
+            />
+            <Bar dataKey="grade" radius={[0, 4, 4, 0]} barSize={20}>
+              {data.map((entry) => (
+                <Cell
+                  key={entry.subject}
+                  fill={
+                    entry.grade >= 90
+                      ? CHART_COLORS.emerald
+                      : entry.grade >= 85
+                      ? CHART_COLORS.accent
+                      : '#71717a'
+                  }
+                />
+              ))}
+              <LabelList
+                dataKey="grade"
+                position="right"
+                style={{ fill: '#18181b', fontSize: 12, fontWeight: 600 }}
               />
-            ))}
-          </Bar>
-        </BarChart>
-      </ResponsiveContainer>
+            </Bar>
+          </BarChart>
+        </ResponsiveContainer>
+      </div>
     </div>
   );
 };

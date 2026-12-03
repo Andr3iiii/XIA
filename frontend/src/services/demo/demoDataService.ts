@@ -8,6 +8,7 @@ import type {
   AptitudeQuestion,
   DemoUser,
   InterestQuestion,
+  ScheduleEvent,
   StudentRecord,
   SystemSettings,
 } from '@/types';
@@ -18,6 +19,7 @@ export interface DemoStoreSnapshot {
   students: StudentRecord[];
   aptitudeQuestions: AptitudeQuestion[];
   interestQuestions: InterestQuestion[];
+  schedules: ScheduleEvent[];
   activityLogs: ActivityLogEntry[];
   settings: SystemSettings;
 }
@@ -27,14 +29,41 @@ const KEYS = {
   STUDENTS: 'students',
   APTITUDE_QUESTIONS: 'aptitude_questions',
   INTEREST_QUESTIONS: 'interest_questions',
+  SCHEDULES: 'schedules',
   ACTIVITY_LOGS: 'activity_logs',
   SETTINGS: 'settings',
+  DATA_WIPED: 'data_wiped',
 } as const;
+
+function stripAllStudentAssessmentData(students: StudentRecord[]): StudentRecord[] {
+  const now = new Date().toISOString();
+  return students.map((student) => ({
+    ...student,
+    aptitudeStatus: 'not_started',
+    interestStatus: 'not_started',
+    pathwayStatus: 'not_started',
+    aptitudeResult: null,
+    interestResult: null,
+    pathwayPreference: null,
+    draft: {
+      aptitudeAnswers: {},
+      aptitudeCurrentIndex: 0,
+      interestResponses: {},
+      interestCurrentPage: 0,
+      updatedAt: now,
+    },
+    consultationStatus: 'pending',
+    counselorNotes: [],
+    history: [],
+    notifications: [],
+  }));
+}
 
 export const demoDataService = {
   loadInitialSnapshot(): DemoStoreSnapshot {
+    const isDataWiped = storageService.get<boolean>(KEYS.DATA_WIPED, false);
     const storedUsers = storageService.get<DemoUser[]>(KEYS.USERS, INITIAL_DEMO_USERS);
-    // Ensure bot1.demobot..bot10.demobot accounts exist & upgrade legacy "Bot X —" labels to realistic student names
+    // Ensure bot accounts exist & upgrade legacy "Bot X —" labels to realistic student names
     const existingUserIds = new Set(storedUsers.map((u) => u.id));
     const missingSeedUsers = INITIAL_DEMO_USERS.filter((u) => !existingUserIds.has(u.id));
     const hydratedUsers = [...storedUsers, ...missingSeedUsers].map((u) => {
@@ -45,25 +74,29 @@ export const demoDataService = {
       return u;
     });
 
+    const fallbackStudents = isDataWiped
+      ? stripAllStudentAssessmentData(INITIAL_STUDENTS)
+      : INITIAL_STUDENTS;
+
     const storedStudents = storageService.get<StudentRecord[]>(
       KEYS.STUDENTS,
-      INITIAL_STUDENTS
+      fallbackStudents
     );
     const existingStudentIds = new Set(storedStudents.map((s) => s.studentId));
-    const missingSeedStudents = INITIAL_STUDENTS.filter(
+    const missingSeedStudents = fallbackStudents.filter(
       (s) => !existingStudentIds.has(s.studentId)
     );
 
-    // Ensure legacy localStorage records hydrate notifications & full dummy student profiles for bots
+    // Ensure legacy localStorage records hydrate notifications (but NEVER re-inject exam/interest data after a wipe)
     const hydratedStudents = [...storedStudents, ...missingSeedStudents].map((stu) => {
-      const seedMatch = INITIAL_STUDENTS.find((s) => s.studentId === stu.studentId);
+      const seedMatch = fallbackStudents.find((s) => s.studentId === stu.studentId);
       let next = stu;
 
       if (!Array.isArray(next.notifications)) {
-        next = { ...next, notifications: seedMatch?.notifications ?? [] };
+        next = { ...next, notifications: isDataWiped ? [] : (seedMatch?.notifications ?? []) };
       }
 
-      if (next.studentId.startsWith('G10-2026-B') && seedMatch) {
+      if (!isDataWiped && next.studentId.startsWith('G10-2026-B') && seedMatch) {
         if (next.fullName.startsWith('Bot ') || !next.interestResult || !next.pathwayPreference) {
           next = {
             ...next,
@@ -103,6 +136,7 @@ export const demoDataService = {
         KEYS.INTEREST_QUESTIONS,
         INITIAL_INTEREST_QUESTIONS
       ),
+      schedules: storageService.get<ScheduleEvent[]>(KEYS.SCHEDULES, []),
       activityLogs: storageService.get<ActivityLogEntry[]>(
         KEYS.ACTIVITY_LOGS,
         INITIAL_ACTIVITY_LOGS
@@ -130,6 +164,10 @@ export const demoDataService = {
     storageService.set(KEYS.INTEREST_QUESTIONS, questions);
   },
 
+  saveSchedules(schedules: ScheduleEvent[]): void {
+    storageService.set(KEYS.SCHEDULES, schedules);
+  },
+
   saveActivityLogs(logs: ActivityLogEntry[]): void {
     storageService.set(KEYS.ACTIVITY_LOGS, logs);
   },
@@ -140,13 +178,27 @@ export const demoDataService = {
 
   resetAll(): DemoStoreSnapshot {
     storageService.clearAllDemoState();
-    return {
+    const wipedStudents = stripAllStudentAssessmentData(INITIAL_STUDENTS);
+    const wipedSnapshot: DemoStoreSnapshot = {
       users: INITIAL_DEMO_USERS,
-      students: INITIAL_STUDENTS,
-      aptitudeQuestions: INITIAL_APTITUDE_QUESTIONS,
+      students: wipedStudents,
+      aptitudeQuestions: [],
       interestQuestions: INITIAL_INTEREST_QUESTIONS,
-      activityLogs: INITIAL_ACTIVITY_LOGS,
+      schedules: [],
+      activityLogs: [],
       settings: INITIAL_SYSTEM_SETTINGS,
     };
+
+    // Persist the wiped slate + DATA_WIPED marker so page reloads never restore pre-filled exam scores
+    storageService.set(KEYS.DATA_WIPED, true);
+    storageService.set(KEYS.USERS, wipedSnapshot.users);
+    storageService.set(KEYS.STUDENTS, wipedSnapshot.students);
+    storageService.set(KEYS.APTITUDE_QUESTIONS, wipedSnapshot.aptitudeQuestions);
+    storageService.set(KEYS.INTEREST_QUESTIONS, wipedSnapshot.interestQuestions);
+    storageService.set(KEYS.SCHEDULES, wipedSnapshot.schedules);
+    storageService.set(KEYS.ACTIVITY_LOGS, wipedSnapshot.activityLogs);
+    storageService.set(KEYS.SETTINGS, wipedSnapshot.settings);
+
+    return wipedSnapshot;
   },
 };

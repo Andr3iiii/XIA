@@ -17,8 +17,8 @@ export const StudentSettingsPage: React.FC = () => {
   const handleReset = () => {
     setConfirmReset(false);
     resetDemoData();
-    notify('Demo data restored to defaults', {
-      description: 'All Phase 1 local prototype records were reset cleanly.',
+    notify('All assessment & demo data cleared', {
+      description: 'All aptitude scores, career interest results, notes, notifications, and logs have been wiped to a clean slate.',
       variant: 'info',
     });
   };
@@ -27,9 +27,9 @@ export const StudentSettingsPage: React.FC = () => {
     <div className="space-y-6">
       <PageHeader
         title="Account Settings"
-        description="Manage notification preferences and Phase 1 prototype workspace controls."
+        description="Manage notification preferences and local workspace controls."
         breadcrumbs={[
-          { label: 'Student Portal', to: '/student/dashboard' },
+          { label: 'Student Portal', to: '/student/aptitude' },
           { label: 'Settings' },
         ]}
       />
@@ -55,10 +55,11 @@ export const StudentSettingsPage: React.FC = () => {
           </div>
         </SectionCard>
 
-        <SectionCard title="Prototype Demo Controls">
+        <SectionCard title="Clear All Data">
           <p className="text-xs sm:text-sm text-neutral-600 leading-relaxed mb-4">
-            Reset all local mock assessment drafts, results, and edits back to the original seeded
-            Phase 1 demo dataset.
+            Delete all aptitude exam scores, career interest responses, pathway preferences,
+            counseling notes, notifications, history, and uploaded aptitude questions so every
+            student starts completely blank.
           </p>
           <Button
             size="sm"
@@ -67,16 +68,16 @@ export const StudentSettingsPage: React.FC = () => {
             startDecorator={<RotateCcw className="h-3.5 w-3.5" />}
             onClick={() => setConfirmReset(true)}
           >
-            Reset Local Demo Data
+            Reset &amp; Delete All Data
           </Button>
         </SectionCard>
       </div>
 
       <ConfirmDialog
         open={confirmReset}
-        title="Reset all local demo data?"
-        description="This restores all mock students, assessments, counselor notes, and admin questions back to the initial Phase 1 seed dataset."
-        confirmLabel="Reset Demo Data"
+        title="Delete and reset all data?"
+        description="This permanently clears all student aptitude exam scores/percentages, career interest results, pathway preferences, counseling notes, notifications, activity logs, and uploaded aptitude questions."
+        confirmLabel="Delete & Reset All"
         confirmColor="danger"
         onConfirm={handleReset}
         onCancel={() => setConfirmReset(false)}

@@ -1,27 +1,49 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import Button from '@mui/joy/Button';
 import Modal from '@mui/joy/Modal';
 import ModalDialog from '@mui/joy/ModalDialog';
 import DialogTitle from '@mui/joy/DialogTitle';
 import DialogContent from '@mui/joy/DialogContent';
 import DialogActions from '@mui/joy/DialogActions';
-import { Plus, Search } from 'lucide-react';
+import {
+  AlertCircle,
+  CheckCircle2,
+  Download,
+  FileSpreadsheet,
+  Plus,
+  Search,
+  Upload,
+} from 'lucide-react';
 import { INTEREST_DOMAINS, INTEREST_DOMAIN_META } from '@/data/strands';
 import { useAuth } from '@/context/AuthContext';
 import { useDemoData } from '@/context/DemoDataContext';
 import { useNotification } from '@/context/NotificationContext';
 import type { InterestDomain, InterestQuestion, QuestionStatus } from '@/types';
+import {
+  downloadInterestCsvTemplate,
+  downloadInterestExcelTemplate,
+  parseInterestQuestionnaireFile,
+  type InterestImportResult,
+} from '@/utils/import/interestFileParser';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { SectionCard } from '@/components/ui/SectionCard';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
+import { EmptyState } from '@/components/ui/EmptyState';
 import { TablePagination, useTablePagination } from '@/components/tables/TablePagination';
 
 export const InterestQuestionsPage: React.FC = () => {
   const { user } = useAuth();
-  const { interestQuestions, upsertInterestQuestion, deleteInterestQuestion } =
-    useDemoData();
+  const {
+    interestQuestions,
+    upsertInterestQuestion,
+    importInterestQuestions,
+    deleteInterestQuestion,
+  } = useDemoData();
   const { notify } = useNotification();
+
+  const isCounselor = user?.role === 'counselor';
+  const actorName = user?.fullName ?? (isCounselor ? 'Guidance Counselor' : 'Master Admin');
 
   const [domainFilter, setDomainFilter] = useState<'all' | InterestDomain>('all');
   const [search, setSearch] = useState('');
@@ -34,6 +56,14 @@ export const InterestQuestionsPage: React.FC = () => {
     status: 'active',
     version: 'v1.0-proto',
   });
+
+  // CSV / Excel Upload Modal State
+  const [uploadOpen, setUploadOpen] = useState(false);
+  const [uploadFileName, setUploadFileName] = useState('');
+  const [uploadMode, setUploadMode] = useState<'append' | 'replace'>('append');
+  const [parseResult, setParseResult] = useState<InterestImportResult | null>(null);
+  const [parseError, setParseError] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -64,13 +94,51 @@ export const InterestQuestionsPage: React.FC = () => {
     setModalOpen(true);
   };
 
+  const openUploadModal = () => {
+    setUploadFileName('');
+    setParseResult(null);
+    setParseError(null);
+    setUploadMode('append');
+    setUploadOpen(true);
+  };
+
+  const handleFileSelected = async (file: File | undefined) => {
+    if (!file) return;
+    setParseError(null);
+    setParseResult(null);
+
+    const ext = file.name.split('.').pop()?.toLowerCase();
+    if (!ext || !['csv', 'xlsx', 'xls'].includes(ext)) {
+      setParseError('Unsupported file format. Please upload a .csv, .xlsx, or .xls spreadsheet.');
+      return;
+    }
+
+    try {
+      setUploadFileName(file.name);
+      const result = await parseInterestQuestionnaireFile(file);
+      setParseResult(result);
+    } catch {
+      setParseError('Unable to read the uploaded file. Please verify it is a valid CSV or Excel spreadsheet.');
+    }
+  };
+
+  const handleConfirmImport = () => {
+    if (!parseResult || parseResult.questions.length === 0) return;
+    importInterestQuestions(parseResult.questions, uploadMode, actorName);
+    setUploadOpen(false);
+    notify(`Imported ${parseResult.questions.length} career interest statement(s)`, {
+      description:
+        uploadMode === 'replace'
+          ? 'Replaced the active Career Interest question bank with your uploaded questionnaire.'
+          : 'Appended uploaded statements to the Career Interest Questions Bank.',
+      variant: 'success',
+    });
+  };
+
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
     if (!form.statement.trim()) return;
-    upsertInterestQuestion(
-      { ...form, statement: form.statement.trim() },
-      user?.fullName ?? 'Master Admin'
-    );
+    upsertInterestQuestion({ ...form, statement: form.statement.trim() }, actorName);
     setModalOpen(false);
     notify('Interest statement saved', {
       description: `Statement ${form.id} updated in local demo question bank.`,
@@ -80,7 +148,7 @@ export const InterestQuestionsPage: React.FC = () => {
 
   const handleConfirmDelete = () => {
     if (!deleteTarget) return;
-    deleteInterestQuestion(deleteTarget.id, user?.fullName ?? 'Master Admin');
+    deleteInterestQuestion(deleteTarget.id, actorName);
     notify('Interest statement deleted', { description: deleteTarget.id, variant: 'warning' });
     setDeleteTarget(null);
   };
@@ -89,34 +157,47 @@ export const InterestQuestionsPage: React.FC = () => {
     <div className="space-y-6">
       <PageHeader
         title="Interest Questions Bank"
-        description="Manage 5-point Likert statements across the 7 career interest domains."
+        description="Add, edit, archive, or bulk-upload 5-point Likert career interest statements via CSV or Excel."
         breadcrumbs={[
-          { label: 'Admin Portal', to: '/admin/dashboard' },
+          isCounselor
+            ? { label: 'Counselor Portal', to: '/counselor/dashboard' }
+            : { label: 'Admin Portal', to: '/admin/dashboard' },
           { label: 'Interest Questions' },
         ]}
         actions={
-          <Button size="sm" startDecorator={<Plus className="h-4 w-4" />} onClick={openAdd}>
-            Add Statement
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              size="sm"
+              variant="outlined"
+              color="neutral"
+              startDecorator={<Upload className="h-4 w-4" />}
+              onClick={openUploadModal}
+            >
+              Upload CSV / Excel
+            </Button>
+            <Button size="sm" startDecorator={<Plus className="h-4 w-4" />} onClick={openAdd}>
+              Add Statement
+            </Button>
+          </div>
         }
       />
 
       <SectionCard noPadding>
-        <div className="flex flex-wrap items-center gap-3 border-b border-slate-200 dark:border-slate-800 p-4">
-          <div className="relative flex-1 min-w-[200px]">
-            <Search className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+        <div className="flex flex-wrap items-center gap-3 border-b border-neutral-200 bg-neutral-50/50 px-6 py-4">
+          <div className="relative flex-1 min-w-[220px]">
+            <Search className="h-4 w-4 text-neutral-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search statement or ID..."
-              className="w-full rounded-md border border-slate-300 bg-white pl-9 pr-3 py-1.5 text-xs sm:text-sm dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+              className="h-9 w-full rounded-md border border-neutral-300 bg-white pl-10 pr-3.5 text-sm text-neutral-900 focus:border-red-600 focus:outline-none"
             />
           </div>
           <select
             value={domainFilter}
             onChange={(e) => setDomainFilter(e.target.value as 'all' | InterestDomain)}
-            className="rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200"
+            className="h-9 rounded-md border border-neutral-300 bg-white px-3 text-xs font-medium text-neutral-700 focus:border-red-600 focus:outline-none"
           >
             <option value="all">All Domains ({interestQuestions.length})</option>
             {INTEREST_DOMAINS.map((d) => (
@@ -127,59 +208,103 @@ export const InterestQuestionsPage: React.FC = () => {
           </select>
         </div>
 
-        <div className="overflow-x-auto">
-          <table className="w-full table-fixed text-left border-collapse">
-            <thead>
-              <tr className="border-b border-neutral-200 bg-neutral-50 text-[11px] font-semibold uppercase tracking-wider text-neutral-500">
-                <th className="w-[24%] px-5 py-3">Item ID &amp; Domain</th>
-                <th className="w-[50%] px-4 py-3">Likert Statement</th>
-                <th className="w-[12%] px-4 py-3">Status</th>
-                <th className="w-[14%] px-5 py-3 text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-sm">
-              {pagination.paginatedItems.map((q) => (
-                <tr key={q.id}>
-                  <td className="px-5 py-3">
-                    <p className="font-mono text-xs font-semibold text-slate-800 dark:text-slate-200">
-                      {q.id}
-                    </p>
-                    <p className="text-[11px] text-slate-500">
-                      {INTEREST_DOMAIN_META[q.domain].shortLabel}
-                    </p>
-                  </td>
-                  <td className="px-4 py-3 text-xs sm:text-sm text-slate-800 dark:text-slate-200">
-                    {q.statement}
-                  </td>
-                  <td className="px-4 py-3">
-                    <StatusBadge
-                      label={q.status}
-                      tone={q.status === 'active' ? 'success' : 'neutral'}
-                    />
-                  </td>
-                  <td className="px-5 py-3">
-                    <div className="flex items-center justify-end gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => openEdit(q)}
-                        className="rounded border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100"
-                      >
-                        Edit
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setDeleteTarget(q)}
-                        className="rounded border border-slate-200 px-2.5 py-1 text-xs font-medium text-rose-700 hover:bg-rose-50"
-                      >
-                        Delete
-                      </button>
-                    </div>
-                  </td>
+        {filtered.length === 0 ? (
+          <div className="p-8">
+            <EmptyState
+              icon={<FileSpreadsheet className="h-5 w-5" />}
+              title={
+                interestQuestions.length === 0
+                  ? 'No Interest Statements Uploaded Yet'
+                  : 'No matching statements found'
+              }
+              description={
+                interestQuestions.length === 0
+                  ? 'Upload your Career Interest questionnaire CSV or Excel (.xlsx) file to populate this bank.'
+                  : 'Try adjusting your search query or domain filter.'
+              }
+              action={
+                interestQuestions.length === 0 ? (
+                  <div className="flex flex-wrap justify-center gap-2">
+                    <Button
+                      size="sm"
+                      startDecorator={<Upload className="h-4 w-4" />}
+                      onClick={openUploadModal}
+                    >
+                      Upload CSV / Excel Questionnaire
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="outlined"
+                      color="neutral"
+                      startDecorator={<Download className="h-4 w-4" />}
+                      onClick={downloadInterestCsvTemplate}
+                    >
+                      Download CSV Template
+                    </Button>
+                  </div>
+                ) : undefined
+              }
+            />
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full table-fixed text-left border-collapse">
+              <thead>
+                <tr className="border-b border-neutral-200 bg-neutral-50 text-[11px] font-semibold uppercase tracking-wider text-neutral-500">
+                  <th className="w-[24%] px-5 py-3.5">Item ID &amp; Domain</th>
+                  <th className="w-[50%] px-4 py-3.5">Likert Statement</th>
+                  <th className="w-[12%] px-4 py-3.5">Status</th>
+                  <th className="w-[14%] px-5 py-3.5 text-right">Actions</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+              </thead>
+              <tbody className="divide-y divide-neutral-100 text-sm">
+                {pagination.paginatedItems.map((q) => (
+                  <tr key={q.id} className="hover:bg-red-50/30 transition-colors">
+                    <td className="px-5 py-3.5">
+                      <p className="font-mono text-xs font-semibold text-neutral-900">{q.id}</p>
+                      <p className="mt-0.5 text-[11px] text-neutral-500">
+                        {INTEREST_DOMAIN_META[q.domain].shortLabel}
+                      </p>
+                    </td>
+                    <td className="px-4 py-3.5 text-xs sm:text-sm text-neutral-800 leading-relaxed">
+                      {q.statement}
+                    </td>
+                    <td className="px-4 py-3.5">
+                      <StatusBadge
+                        label={q.status}
+                        tone={
+                          q.status === 'active'
+                            ? 'success'
+                            : q.status === 'draft'
+                            ? 'warning'
+                            : 'neutral'
+                        }
+                      />
+                    </td>
+                    <td className="px-5 py-3.5">
+                      <div className="flex items-center justify-end gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => openEdit(q)}
+                          className="rounded-md border border-neutral-200 bg-white px-2.5 py-1 text-xs font-medium text-neutral-700 hover:border-red-300 hover:bg-red-50 hover:text-red-700 transition-colors"
+                        >
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setDeleteTarget(q)}
+                          className="rounded-md border border-neutral-200 bg-white px-2.5 py-1 text-xs font-medium text-rose-700 hover:bg-rose-50 transition-colors"
+                        >
+                          Delete
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
         <TablePagination
           page={pagination.page}
           totalPages={pagination.totalPages}
@@ -189,7 +314,218 @@ export const InterestQuestionsPage: React.FC = () => {
         />
       </SectionCard>
 
-      <Modal open={modalOpen} onClose={() => setModalOpen(false)}>
+      {/* Bulk Upload CSV / Excel Modal */}
+      <Modal
+        open={uploadOpen}
+        onClose={(_e, reason) => {
+          if (reason === 'backdropClick' || reason === 'escapeKeyDown') return;
+          setUploadOpen(false);
+        }}
+      >
+        <ModalDialog
+          variant="outlined"
+          sx={{ maxWidth: 660, width: '94%', maxHeight: '90vh', overflow: 'auto' }}
+        >
+          <DialogTitle sx={{ fontSize: '1rem', fontWeight: 600 }}>
+            Upload Career Interest Questionnaire (CSV / Excel)
+          </DialogTitle>
+          <DialogContent>
+            <div className="space-y-4 pt-1">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-lg border border-neutral-200 bg-neutral-50 px-4 py-3">
+                <div className="flex items-center gap-2.5">
+                  <FileSpreadsheet className="h-4 w-4 text-red-700 shrink-0" />
+                  <div className="text-xs">
+                    <p className="font-semibold text-neutral-900">
+                      Download Properly Formatted Template (7 Interest Domains)
+                    </p>
+                    <p className="text-neutral-500">
+                      Columns: Item ID, Interest Domain, Statement, Status
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <Button
+                    size="sm"
+                    variant="outlined"
+                    color="neutral"
+                    startDecorator={<Download className="h-3.5 w-3.5" />}
+                    onClick={downloadInterestCsvTemplate}
+                  >
+                    CSV
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outlined"
+                    color="neutral"
+                    startDecorator={<Download className="h-3.5 w-3.5" />}
+                    onClick={downloadInterestExcelTemplate}
+                  >
+                    Excel (.xlsx)
+                  </Button>
+                </div>
+              </div>
+
+              <div
+                onClick={() => fileInputRef.current?.click()}
+                onDragOver={(e) => e.preventDefault()}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  void handleFileSelected(e.dataTransfer.files?.[0]);
+                }}
+                role="button"
+                tabIndex={0}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    fileInputRef.current?.click();
+                  }
+                }}
+                className="cursor-pointer rounded-xl border-2 border-dashed border-neutral-300 bg-neutral-50/70 px-6 py-8 text-center hover:border-red-400 hover:bg-red-50/30 transition-colors"
+              >
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept=".csv,.xlsx,.xls"
+                  className="hidden"
+                  onChange={(e) => {
+                    void handleFileSelected(e.target.files?.[0]);
+                    e.target.value = '';
+                  }}
+                />
+                <div className="mx-auto mb-2.5 flex h-10 w-10 items-center justify-center rounded-full bg-red-50 text-red-700">
+                  <Upload className="h-5 w-5" />
+                </div>
+                <p className="text-sm font-semibold text-neutral-900">
+                  {uploadFileName || 'Click to browse or drag & drop career interest file'}
+                </p>
+                <p className="mt-1 text-xs text-neutral-500">
+                  Supports <span className="font-mono">.csv</span>,{' '}
+                  <span className="font-mono">.xlsx</span>, and{' '}
+                  <span className="font-mono">.xls</span> spreadsheets
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="font-medium text-neutral-700">Import Behavior:</span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setUploadMode('append')}
+                    className={`rounded-md border px-3 py-1.5 font-medium transition-colors ${
+                      uploadMode === 'append'
+                        ? 'border-red-700 bg-red-50 text-red-800'
+                        : 'border-neutral-200 bg-white text-neutral-600'
+                    }`}
+                  >
+                    Append to Existing Bank
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setUploadMode('replace')}
+                    className={`rounded-md border px-3 py-1.5 font-medium transition-colors ${
+                      uploadMode === 'replace'
+                        ? 'border-red-700 bg-red-50 text-red-800'
+                        : 'border-neutral-200 bg-white text-neutral-600'
+                    }`}
+                  >
+                    Replace Existing Bank
+                  </button>
+                </div>
+              </div>
+
+              {parseError && (
+                <div className="flex items-start gap-2 rounded-lg border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-800">
+                  <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
+                  <span>{parseError}</span>
+                </div>
+              )}
+
+              {parseResult && (
+                <div className="space-y-3">
+                  <div className="flex flex-wrap items-center gap-2 text-xs">
+                    <span className="inline-flex items-center gap-1.5 rounded-md bg-emerald-50 border border-emerald-200 px-2.5 py-1 font-medium text-emerald-800">
+                      <CheckCircle2 className="h-3.5 w-3.5" />
+                      {parseResult.questions.length} valid statement(s) ready
+                    </span>
+                    {parseResult.errors.length > 0 && (
+                      <span className="inline-flex items-center gap-1.5 rounded-md bg-amber-50 border border-amber-200 px-2.5 py-1 font-medium text-amber-800">
+                        <AlertCircle className="h-3.5 w-3.5" />
+                        {parseResult.errors.length} row(s) skipped due to errors
+                      </span>
+                    )}
+                  </div>
+
+                  {parseResult.errors.length > 0 && (
+                    <div className="max-h-28 overflow-y-auto rounded-lg border border-amber-200 bg-amber-50/70 p-3 text-xs text-amber-900 space-y-1">
+                      {parseResult.errors.map((err, i) => (
+                        <p key={i}>
+                          <strong>Row {err.rowNumber}:</strong> {err.message}
+                        </p>
+                      ))}
+                    </div>
+                  )}
+
+                  {parseResult.questions.length > 0 && (
+                    <div className="max-h-52 overflow-auto rounded-lg border border-neutral-200">
+                      <table className="w-full table-fixed text-left border-collapse text-xs">
+                        <thead>
+                          <tr className="bg-neutral-50 border-b border-neutral-200 text-[10px] uppercase tracking-wider text-neutral-500">
+                            <th className="w-[30%] px-3 py-2">Domain</th>
+                            <th className="w-[56%] px-3 py-2">Statement</th>
+                            <th className="w-[14%] px-3 py-2 text-right">Status</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-neutral-100">
+                          {parseResult.questions.slice(0, 10).map((q) => (
+                            <tr key={q.id}>
+                              <td className="px-3 py-2 font-medium">
+                                {INTEREST_DOMAIN_META[q.domain].shortLabel}
+                              </td>
+                              <td className="px-3 py-2 text-neutral-700 line-clamp-1">
+                                {q.statement}
+                              </td>
+                              <td className="px-3 py-2 text-right font-mono text-emerald-700">
+                                {q.status}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                      {parseResult.questions.length > 10 && (
+                        <p className="px-3 py-2 text-[11px] text-neutral-500 bg-neutral-50 border-t border-neutral-100">
+                          + {parseResult.questions.length - 10} more statement(s) will be imported.
+                        </p>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          </DialogContent>
+          <DialogActions>
+            <Button
+              size="sm"
+              disabled={!parseResult || parseResult.questions.length === 0}
+              startDecorator={<Upload className="h-3.5 w-3.5" />}
+              onClick={handleConfirmImport}
+            >
+              Import {parseResult?.questions.length ?? 0} Statement(s)
+            </Button>
+            <Button variant="plain" color="neutral" size="sm" onClick={() => setUploadOpen(false)}>
+              Back
+            </Button>
+          </DialogActions>
+        </ModalDialog>
+      </Modal>
+
+      {/* Single Statement Add/Edit Modal */}
+      <Modal
+        open={modalOpen}
+        onClose={(_e, reason) => {
+          if (reason === 'backdropClick' || reason === 'escapeKeyDown') return;
+          setModalOpen(false);
+        }}
+      >
         <ModalDialog variant="outlined" sx={{ maxWidth: 480, width: '92%' }}>
           <DialogTitle sx={{ fontSize: '1rem', fontWeight: 600 }}>
             Interest Statement Editor ({form.id})
@@ -204,7 +540,7 @@ export const InterestQuestionsPage: React.FC = () => {
                     onChange={(e) =>
                       setForm((f) => ({ ...f, domain: e.target.value as InterestDomain }))
                     }
-                    className="w-full rounded border border-slate-300 bg-white px-2.5 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-950"
+                    className="w-full rounded border border-neutral-300 bg-white px-2.5 py-1.5 text-xs"
                   >
                     {INTEREST_DOMAINS.map((d) => (
                       <option key={d} value={d}>
@@ -220,7 +556,7 @@ export const InterestQuestionsPage: React.FC = () => {
                     onChange={(e) =>
                       setForm((f) => ({ ...f, status: e.target.value as QuestionStatus }))
                     }
-                    className="w-full rounded border border-slate-300 bg-white px-2.5 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-950"
+                    className="w-full rounded border border-neutral-300 bg-white px-2.5 py-1.5 text-xs"
                   >
                     <option value="active">Active</option>
                     <option value="draft">Draft</option>
@@ -236,7 +572,7 @@ export const InterestQuestionsPage: React.FC = () => {
                   value={form.statement}
                   onChange={(e) => setForm((f) => ({ ...f, statement: e.target.value }))}
                   placeholder="e.g., I enjoy investigating how scientific equipment operates."
-                  className="w-full rounded border border-slate-300 bg-white px-3 py-2 text-xs sm:text-sm dark:border-slate-700 dark:bg-slate-950"
+                  className="w-full rounded border border-neutral-300 bg-white px-3 py-2 text-xs sm:text-sm"
                 />
               </div>
             </form>
@@ -246,7 +582,7 @@ export const InterestQuestionsPage: React.FC = () => {
               Save Statement
             </Button>
             <Button variant="plain" color="neutral" size="sm" onClick={() => setModalOpen(false)}>
-              Cancel
+              Back
             </Button>
           </DialogActions>
         </ModalDialog>

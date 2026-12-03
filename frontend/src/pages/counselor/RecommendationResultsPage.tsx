@@ -1,11 +1,10 @@
 import React, { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import Button from '@mui/joy/Button';
-import { Search, Send } from 'lucide-react';
-import { useAuth } from '@/context/AuthContext';
+import { Mail, Search } from 'lucide-react';
 import { useDemoData } from '@/context/DemoDataContext';
-import { useNotification } from '@/context/NotificationContext';
 import { STRAND_LIST } from '@/data/strands';
+import type { StudentRecord } from '@/types';
 import { generateMockRecommendation } from '@/utils/recommendations/mockRecommendationEngine';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { SectionCard } from '@/components/ui/SectionCard';
@@ -13,14 +12,14 @@ import { StatusBadge } from '@/components/ui/StatusBadge';
 import { PrototypeNotice } from '@/components/common/PrototypeNotice';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { TablePagination, useTablePagination } from '@/components/tables/TablePagination';
+import { SendInvitationModal } from '@/components/counseling/SendInvitationModal';
 
 export const RecommendationResultsPage: React.FC = () => {
-  const { user } = useAuth();
-  const { students, sendRecommendationToStudent, sendBulkRecommendationsToStudents } =
-    useDemoData();
-  const { notify } = useNotification();
+  const { students } = useDemoData();
   const [search, setSearch] = useState('');
   const [strandFilter, setStrandFilter] = useState('all');
+  const [inviteTargets, setInviteTargets] = useState<StudentRecord[]>([]);
+  const [inviteModalOpen, setInviteModalOpen] = useState(false);
 
   const records = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -41,35 +40,28 @@ export const RecommendationResultsPage: React.FC = () => {
       );
   }, [students, search, strandFilter]);
 
-  const unsentInView = records.filter((r) => (r.student.notifications?.length ?? 0) === 0);
+  const uninvitedInView = records.filter(
+    (r) => !(r.student.notifications ?? []).some((n) => n.kind === 'interview_invitation')
+  );
   const pagination = useTablePagination(records, 10);
 
-  const handleBulkSendAll = () => {
-    const targets = unsentInView.length > 0 ? unsentInView : records;
+  const handleBulkInvite = () => {
+    const targets = uninvitedInView.length > 0 ? uninvitedInView : records;
     if (!targets.length) return;
-    const count = sendBulkRecommendationsToStudents(
-      targets.map((t) => t.student.studentId),
-      user?.fullName ?? 'Dr. Elena Cruz, RGC'
-    );
-    notify(`Sent ${count} strand recommendation report(s) at once`, {
-      description: 'All targeted students have received their formatted report notification.',
-      variant: 'success',
-    });
+    setInviteTargets(targets.map((t) => t.student));
+    setInviteModalOpen(true);
   };
 
-  const handleQuickSend = (studentId: string, fullName: string, strandShort: string) => {
-    sendRecommendationToStudent(studentId, user?.fullName ?? 'Dr. Elena Cruz, RGC');
-    notify('Recommendation report sent', {
-      description: `Sent ${strandShort} official report to ${fullName}'s notifications.`,
-      variant: 'success',
-    });
+  const handleSingleInvite = (student: StudentRecord) => {
+    setInviteTargets([student]);
+    setInviteModalOpen(true);
   };
 
   return (
     <div className="space-y-6">
       <PageHeader
         title="Recommendation Results"
-        description="Review prototype ranked strand recommendations and release formatted reports to students."
+        description="Review prototype ranked strand recommendations and send scheduled 1-on-1 counseling interview invitations."
         breadcrumbs={[
           { label: 'Counselor Portal', to: '/counselor/dashboard' },
           { label: 'Recommendation Results' },
@@ -78,24 +70,24 @@ export const RecommendationResultsPage: React.FC = () => {
           <Button
             size="sm"
             disabled={records.length === 0}
-            startDecorator={<Send className="h-4 w-4" />}
-            onClick={handleBulkSendAll}
+            startDecorator={<Mail className="h-4 w-4" />}
+            onClick={handleBulkInvite}
           >
-            {unsentInView.length > 0
-              ? `Send All Unsent (${unsentInView.length})`
-              : `Resend All (${records.length})`}
+            {uninvitedInView.length > 0
+              ? `Send 1-on-1 Invitations (${uninvitedInView.length})`
+              : `Resend 1-on-1 Invitations (${records.length})`}
           </Button>
         }
       />
 
       <PrototypeNotice
         compact
-        title="Counselor-Controlled Release"
-        message="Students receive their official formatted strand recommendation report in their Notifications bell once you click Send Report below or from their Student Detail page."
+        title="1-on-1 Counseling Invitation Workflow"
+        message="Click Send Invitation to write a personalized invitation letter and set an interview schedule. Invitations appear on the Schedule Calendar and in each student's Notifications bell."
       />
 
       <SectionCard noPadding>
-        {/* Spacious Filter Bar */}
+        {/* Filter Bar */}
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-neutral-200 bg-neutral-50/50 px-6 py-4">
           <div className="relative flex-1 min-w-[220px] max-w-sm">
             <Search className="h-4 w-4 text-neutral-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
@@ -134,18 +126,20 @@ export const RecommendationResultsPage: React.FC = () => {
             <table className="w-full table-fixed text-left border-collapse">
               <thead>
                 <tr className="border-b border-neutral-200 bg-neutral-50 text-[11px] font-semibold uppercase tracking-wider text-neutral-500">
-                  <th className="w-[25%] px-5 py-3.5">Student</th>
-                  <th className="w-[18%] px-4 py-3.5">Rank #1 Strand</th>
-                  <th className="w-[17%] px-4 py-3.5">Alternative (#2)</th>
-                  <th className="w-[16%] px-4 py-3.5">Delivery Status</th>
-                  <th className="w-[24%] px-5 py-3.5 text-right">Actions</th>
+                  <th className="w-[23%] px-5 py-3.5">Student</th>
+                  <th className="w-[17%] px-4 py-3.5">Rank #1 Strand</th>
+                  <th className="w-[16%] px-4 py-3.5">Alternative (#2)</th>
+                  <th className="w-[16%] px-4 py-3.5">Invitation Status</th>
+                  <th className="w-[28%] px-5 py-3.5 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-neutral-100 text-sm">
                 {pagination.paginatedItems.map(({ student, report }) => {
                   const first = report.rankedStrands[0];
                   const second = report.rankedStrands[1];
-                  const alreadySent = (student.notifications?.length ?? 0) > 0;
+                  const alreadyInvited = (student.notifications ?? []).some(
+                    (n) => n.kind === 'interview_invitation'
+                  );
                   return (
                     <tr
                       key={student.studentId}
@@ -168,29 +162,28 @@ export const RecommendationResultsPage: React.FC = () => {
                         {second.shortName} ({second.demoAlignmentScore}%)
                       </td>
                       <td className="px-4 py-3.5">
-                        {alreadySent ? (
-                          <StatusBadge label="Sent to Student" tone="success" />
+                        {alreadyInvited ? (
+                          <StatusBadge label="Invited" tone="success" />
                         ) : (
-                          <StatusBadge label="Not Yet Sent" tone="neutral" />
+                          <StatusBadge label="Not Yet Invited" tone="neutral" />
                         )}
                       </td>
                       <td className="px-5 py-3.5">
                         <div className="flex items-center justify-end gap-2">
                           <Link
                             to={`/counselor/students/${student.studentId}`}
-                            className="inline-flex items-center rounded-md border border-neutral-200 bg-white px-2.5 py-1.5 text-xs font-medium text-neutral-700 hover:border-red-300 hover:bg-red-50 hover:text-red-800 transition-colors"
+                            className="inline-flex items-center whitespace-nowrap rounded-md border border-neutral-200 bg-white px-2.5 py-1.5 text-xs font-medium text-neutral-700 hover:border-red-300 hover:bg-red-50 hover:text-red-800 transition-colors"
                           >
-                            Inspect
+                            View Profile
                           </Link>
                           <Button
                             size="sm"
-                            variant={alreadySent ? 'outlined' : 'solid'}
-                            color={alreadySent ? 'neutral' : 'primary'}
-                            onClick={() =>
-                              handleQuickSend(student.studentId, student.fullName, first.shortName)
-                            }
+                            variant={alreadyInvited ? 'outlined' : 'solid'}
+                            color={alreadyInvited ? 'neutral' : 'primary'}
+                            onClick={() => handleSingleInvite(student)}
+                            sx={{ whiteSpace: 'nowrap' }}
                           >
-                            {alreadySent ? 'Resend' : 'Send Report'}
+                            {alreadyInvited ? 'Resend Invitation' : 'Send Invitation'}
                           </Button>
                         </div>
                       </td>
@@ -209,6 +202,12 @@ export const RecommendationResultsPage: React.FC = () => {
           onPageChange={pagination.setPage}
         />
       </SectionCard>
+
+      <SendInvitationModal
+        open={inviteModalOpen}
+        onClose={() => setInviteModalOpen(false)}
+        targetStudents={inviteTargets}
+      />
     </div>
   );
 };

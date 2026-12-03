@@ -18,7 +18,7 @@ function loadStoredSession(): AuthSession | null {
 export function getDashboardPathForRole(role: UserRole): string {
   switch (role) {
     case 'student':
-      return '/student/dashboard';
+      return '/student/aptitude';
     case 'counselor':
       return '/counselor/dashboard';
     case 'admin':
