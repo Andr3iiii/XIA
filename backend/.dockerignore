@@ -1,0 +1,14 @@
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+*.db
+*.sqlite3
+.env
+.env.*
+datasets/raw/*
+datasets/processed/*
+!datasets/README.md
+.git/
+.DS_Store

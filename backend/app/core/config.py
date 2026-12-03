@@ -2,6 +2,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import List
 
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -18,6 +19,16 @@ class Settings(BaseSettings):
     REFRESH_TOKEN_EXPIRE_DAYS: int = 7
 
     DATABASE_URL: str = "sqlite:///./strandpath_dev.db"
+
+    @field_validator("DATABASE_URL", mode="before")
+    @classmethod
+    def normalize_database_url(cls, value: str) -> str:
+        if isinstance(value, str):
+            if value.startswith("postgres://"):
+                return value.replace("postgres://", "postgresql+psycopg2://", 1)
+            if value.startswith("postgresql://") and "+psycopg2" not in value:
+                return value.replace("postgresql://", "postgresql+psycopg2://", 1)
+        return value
 
     ML_ARTIFACTS_DIR: str = str(Path(__file__).resolve().parents[2] / "ml_artifacts")
     ML_MODEL_FILENAME: str = "random_forest.joblib"
